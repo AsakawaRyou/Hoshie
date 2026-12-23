@@ -1,4 +1,14 @@
 import 'dart:io';
+import 'dart:async' show Timer;
+
+import 'package:flutter/foundation.dart' show mapEquals;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:crypto/crypto.dart' show sha256;
+import 'package:workmanager/workmanager.dart'
+    show Workmanager, Constraints, NetworkType;
+
+import 'cloud_transport.dart';
+
 import 'dart:typed_data' show Uint8List;
 import 'dart:ui' as ui;
 import 'dart:convert';
@@ -15,6 +25,9 @@ import 'strings.dart';
 import 'appearance.dart';
 part 'language.dart';
 part 'profile.dart';
+part 'cloud_refresh.dart';
+part 'cloud_engine.dart';
+part 'cloud_ui.dart';
 part 'draft_guard.dart';
 part 'artists.dart';
 part 'artist_overview.dart';
@@ -171,6 +184,7 @@ class Hoshie extends StatefulWidget {
 class _HoshieState extends State<Hoshie> {
   late int mode = widget.mode;
   bool chooseLanguage = !initialized;
+  bool chooseCloud = false;
   bool chooseProfile = false, chooseExchange = false;
   bool? fxChoice;
   void refreshLanguage() {
@@ -181,6 +195,12 @@ class _HoshieState extends State<Hoshie> {
   Widget build(BuildContext context) => MaterialApp(
     title: 'Hoshie',
     debugShowCheckedModeBanner: false,
+    builder: (context, child) => ListenableBuilder(
+      listenable: cloudRunner,
+      child: child,
+      builder: (context, page) =>
+          CloudIndexProgress(phase: cloudRunner.indexPhase, child: page!),
+    ),
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
     supportedLocales: locales,
     locale: locales[language],
@@ -189,11 +209,20 @@ class _HoshieState extends State<Hoshie> {
     themeMode: ThemeMode.values[mode],
     home: chooseLanguage
         ? LanguagePage(widget.db, refreshLanguage, first: true)
+        : chooseCloud
+        ? CloudIntro(
+            widget.db,
+            widget.folder,
+            () => setState(() => chooseCloud = false),
+          )
         : chooseProfile
         ? ProfilePage(
             widget.db,
             widget.folder,
-            finish: () => setState(() => chooseProfile = false),
+            finish: () => setState(() {
+              chooseProfile = false;
+              chooseCloud = true;
+            }),
             back: () => setState(() {
               chooseProfile = false;
               chooseExchange = true;
@@ -378,12 +407,20 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        cloudRunner.start(this);
+      }
+    });
     reload();
   }
 
   DateTime lastToday = DateTime.now();
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      cloudRunner.tick(this, force: true);
+    }
     if (state != AppLifecycleState.resumed || !mounted) {
       return;
     }
@@ -400,6 +437,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    cloudRunner.timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -950,6 +988,34 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     );
   }
 
+  final _syncArtists = GlobalKey<_ArtistsPageState>();
+  Future<void> _pullCloud() async {
+    if (!mounted || cloudRunner.config == null) {
+      return;
+    }
+    if (cloudRunner.busy || cloudRunner.checking) {
+      message(context, _c('busy'));
+      return;
+    }
+    await cloudRunner.tick(this, force: true, manual: true);
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    message(
+      context,
+      _c(cloudRunner.status.isEmpty ? 'done' : cloudRunner.status),
+    );
+  }
+
+  Widget _cloudTabs(Widget tabs) => ListenableBuilder(
+    listenable: cloudRunner,
+    child: tabs,
+    builder: (context, child) => CloudPull(
+      enabled: cloudRunner.config?['folder'] == 'hoshie-app-data',
+      onRefresh: _pullCloud,
+      child: child!,
+    ),
+  );
   Widget personalPage() {
     final now = DateTime.now();
     return ListView(
@@ -998,23 +1064,26 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       ),
       body: !ready
           ? const Center(child: CircularProgressIndicator())
-          : IndexedStack(
-              index: page,
-              children: [
-                home(),
-                list(shown),
-                people(),
-                page == 3
-                    ? ArtistsPage(
-                        widget.db,
-                        widget.folder,
-                        onChanged: reload,
-                        grid: artistGrid,
-                        onLayout: (v) => changeLayout(v, artist: true),
-                      )
-                    : const SizedBox.shrink(),
-                personalPage(),
-              ],
+          : _cloudTabs(
+              IndexedStack(
+                index: page,
+                children: [
+                  home(),
+                  list(shown),
+                  people(),
+                  page == 3
+                      ? ArtistsPage(
+                          widget.db,
+                          widget.folder,
+                          key: _syncArtists,
+                          onChanged: reload,
+                          grid: artistGrid,
+                          onLayout: (v) => changeLayout(v, artist: true),
+                        )
+                      : const SizedBox.shrink(),
+                  personalPage(),
+                ],
+              ),
             ),
       floatingActionButton: !ready || page > 2
           ? null

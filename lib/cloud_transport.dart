@@ -1,0 +1,336 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:crypto/crypto.dart';
+
+typedef CloudMap = Map<String, String>;
+typedef CloudFile = ({List<int> bytes, String? tag});
+
+String cloudHash(List<int> bytes) => sha256.convert(bytes).toString();
+String cloudNonce() {
+  final random = Random.secure();
+  return List.generate(
+    16,
+    (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ).join();
+}
+
+class CloudIssue implements Exception {
+  final String code;
+  const CloudIssue(this.code);
+}
+
+Uri cloudRoot(CloudMap config) {
+  final u = Uri.tryParse(config['url']!.trim());
+  if (u == null ||
+      u.scheme != 'https' ||
+      u.host.isEmpty ||
+      u.userInfo.isNotEmpty ||
+      u.hasQuery ||
+      u.hasFragment ||
+      u.pathSegments.any((e) => e == '.' || e == '..' || e.contains('/'))) {
+    throw const CloudIssue('address');
+  }
+  final s3 = config['kind'] == 'S3';
+  if (s3 &&
+      (!RegExp(r'^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$')
+              .hasMatch(config['bucket']!) ||
+          !RegExp(r'^[a-z0-9-]+$').hasMatch(config['region']!) ||
+          !RegExp(r'^[/a-zA-Z0-9._~-]*$').hasMatch(u.path))) {
+    throw const CloudIssue('address');
+  }
+  return u.replace(
+    pathSegments: [
+      ...u.pathSegments.where((s) => s.isNotEmpty),
+      if (s3) config['bucket']!,
+      'hoshie-app-data',
+      '',
+    ],
+  );
+}
+
+abstract interface class CloudStorage {
+  Future<CloudFile?> read(String key);
+  Future<void> put(
+    String key,
+    List<int> data, {
+    String? match,
+    bool create = false,
+  });
+}
+
+class RemoteFiles implements CloudStorage {
+  final CloudMap config;
+  late final Uri root = cloudRoot(config);
+  final HttpClient _client = HttpClient()
+    ..connectionTimeout = const Duration(seconds: 15)
+    ..autoUncompress = false;
+  RemoteFiles(this.config);
+  bool get s3 => config['kind'] == 'S3';
+  void close() => _client.close(force: true);
+  void _sign(HttpClientRequest r, List<int> data) {
+    final user = config['user']!, secret = config['secret']!;
+    if (!s3) {
+      r.headers.set(
+        'Authorization',
+        'Basic ${base64Encode(utf8.encode('$user:$secret'))}',
+      );
+      return;
+    }
+    final now =
+        DateTime.now()
+            .toUtc()
+            .toIso8601String()
+            .split('.')
+            .first
+            .replaceAll(RegExp('[-:]'), '') +
+        'Z';
+    final day = now.substring(0, 8), region = config['region']!;
+    final payload = cloudHash(data);
+    final scope = '$day/$region/s3/aws4_request';
+    final headers =
+        'host:${r.uri.authority}\nx-amz-content-sha256:$payload\nx-amz-date:$now\n';
+    const names = 'host;x-amz-content-sha256;x-amz-date';
+    final canonical =
+        '${r.method}\n${r.uri.path}\n\n$headers\n$names\n$payload';
+    final value =
+        'AWS4-HMAC-SHA256\n$now\n$scope\n${cloudHash(utf8.encode(canonical))}';
+    List<int> key = utf8.encode('AWS4$secret');
+    for (final token in [day, region, 's3', 'aws4_request']) {
+      key = Hmac(sha256, key).convert(utf8.encode(token)).bytes;
+    }
+    final signature = Hmac(sha256, key).convert(utf8.encode(value));
+    r.headers.set('x-amz-date', now);
+    r.headers.set('x-amz-content-sha256', payload);
+    r.headers.set(
+      'Authorization',
+      'AWS4-HMAC-SHA256 Credential=$user/$scope, SignedHeaders=$names, Signature=$signature',
+    );
+  }
+
+  Future<CloudFile?> _send(
+    String method,
+    String key, {
+    List<int> data = const [],
+    String? match,
+    bool create = false,
+  }) async {
+    final req = await _client
+        .openUrl(method, root.resolve(key))
+        .timeout(const Duration(seconds: 25));
+    req.followRedirects = false;
+    if (method == 'GET' && usesCompatibility(config)) {
+      req.headers.set('Cache-Control', 'no-cache');
+    }
+    if (match != null) {
+      req.headers.set('If-Match', match);
+    }
+    if (create) {
+      req.headers.set('If-None-Match', '*');
+    }
+    if (method == 'PUT' || method == 'MKCOL') {
+      req.contentLength = data.length;
+    }
+    _sign(req, data);
+    if (data.isNotEmpty) {
+      req.add(data);
+    }
+    final res = await req.close().timeout(const Duration(seconds: 50));
+    final bytes = <int>[];
+    await for (final part in res.timeout(const Duration(seconds: 30))) {
+      if (bytes.length + part.length > 16 * 1024 * 1024) {
+        throw const CloudIssue('limit');
+      }
+      bytes.addAll(part);
+    }
+    final n = res.statusCode;
+    if (n == 404 && method == 'GET') {
+      return null;
+    }
+    if (n == 405 && method == 'MKCOL') {
+      return null;
+    }
+    if (n == 412) {
+      throw const CloudIssue('race');
+    }
+    if (n < 200 || n >= 300) {
+      throw CloudIssue('HTTP $n');
+    }
+    return (bytes: bytes, tag: res.headers.value('etag'));
+  }
+
+  @override
+  Future<CloudFile?> read(String key) => _send('GET', key);
+  @override
+  Future<void> put(
+    String key,
+    List<int> data, {
+    String? match,
+    bool create = false,
+  }) async {
+    await _send('PUT', key, data: data, match: match, create: create);
+  }
+
+  Future<void> probe() async {
+    if (!s3) {
+      await _send('MKCOL', '');
+    }
+    final key = 'test-${cloudNonce()}';
+    final compatible = usesCompatibility(config);
+    try {
+      await put(key, [42], create: !compatible);
+    } on CloudIssue catch (e) {
+      if (!compatible &&
+          ['HTTP 400', 'HTTP 501', 'HTTP 405'].contains(e.code)) {
+        throw const CloudIssue('createCheck');
+      }
+      rethrow;
+    }
+    var done = false;
+    try {
+      await verifyCloudProbe(this, key, compatible);
+      done = true;
+    } finally {
+      try {
+        await _send('DELETE', key);
+      } catch (_) {
+        if (done) {
+          throw const CloudIssue('cleanup');
+        }
+      }
+    }
+  }
+}
+
+bool usesCompatibility(CloudMap config) => config['writeMode'] == 'compatible';
+
+bool _sameContent(CloudFile? file, List<int>? expected) {
+  if (file == null || expected == null) {
+    return file == null && expected == null;
+  }
+  return file.bytes.length == expected.length &&
+      cloudHash(file.bytes) == cloudHash(expected);
+}
+
+Future<void> verifyCloudProbe(
+  CloudStorage remote,
+  String key,
+  bool compatible,
+) async {
+  final got = await remote.read(key);
+  if (!_sameContent(got, [42])) {
+    throw const CloudIssue('readback');
+  }
+  if (!compatible) {
+    if (!strongTag(got?.tag)) {
+      throw const CloudIssue('etag');
+    }
+    for (final create in [true, false]) {
+      final code = create ? 'createCheck' : 'matchCheck';
+      try {
+        await remote.put(
+          key,
+          [43],
+          create: create,
+          match: create ? null : '"hoshie-invalid"',
+        );
+      } on CloudIssue catch (e) {
+        if (e.code == 'race') {
+          continue;
+        }
+        if (['HTTP 400', 'HTTP 501', 'HTTP 405'].contains(e.code)) {
+          throw CloudIssue(code);
+        }
+        rethrow;
+      }
+      throw CloudIssue(code);
+    }
+  }
+  await remote.put(key, [44], match: compatible ? null : got?.tag);
+  final result = await remote.read(key);
+  if (!_sameContent(result, [44])) {
+    throw const CloudIssue('readback');
+  }
+  if (!compatible && (!strongTag(result?.tag) || result?.tag == got?.tag)) {
+    throw const CloudIssue('staleTag');
+  }
+}
+
+// Content-addressed objects are immutable. Never overwrite unexpected data.
+Future<void> putCloudObject(
+  CloudStorage remote,
+  String hash,
+  List<int> data,
+  bool compatible,
+) async {
+  if (cloudHash(data) != hash) {
+    throw const CloudIssue('invalid');
+  }
+  final key = 'obj-$hash';
+  if (compatible) {
+    final found = await remote.read(key);
+    if (found != null) {
+      if (!_sameContent(found, data)) {
+        throw const CloudIssue('invalid');
+      }
+      return;
+    }
+    await remote.put(key, data);
+  } else {
+    try {
+      await remote.put(key, data, create: true);
+      return;
+    } on CloudIssue catch (e) {
+      if (e.code != 'race') {
+        rethrow;
+      }
+    }
+  }
+  if (!_sameContent(await remote.read(key), data)) {
+    throw const CloudIssue('readback');
+  }
+}
+
+// A preflight read narrows the race window but cannot replace an atomic CAS.
+Future<void> publishCloudIndex(
+  CloudStorage remote,
+  String key,
+  CloudFile? previous,
+  List<int> data,
+  bool compatible,
+) async {
+  if (!compatible) {
+    if (previous != null && !strongTag(previous.tag)) {
+      throw const CloudIssue('etag');
+    }
+    await remote.put(key, data, match: previous?.tag, create: previous == null);
+    return;
+  }
+  if (!_sameContent(await remote.read(key), previous?.bytes)) {
+    throw const CloudIssue('race');
+  }
+  await remote.put(key, data);
+  if (!_sameContent(await remote.read(key), data)) {
+    throw const CloudIssue('verifyIndex');
+  }
+}
+
+bool strongTag(String? value) =>
+    value != null && RegExp(r'^"[^"\r\n]+"$').hasMatch(value);
+
+CloudMap mergeIndex(CloudMap base, CloudMap local, CloudMap remote) {
+  final output = <String, String>{};
+  for (final key in {...base.keys, ...local.keys, ...remote.keys}) {
+    final original = base[key], a = local[key], b = remote[key];
+    if (a != b && a != original && b != original) {
+      throw const CloudIssue('conflict');
+    }
+    final chosen = a == original ? b : a;
+    if (chosen != null) {
+      output[key] = chosen;
+    }
+  }
+  return output;
+}

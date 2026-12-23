@@ -286,8 +286,17 @@ class _ArtistsPageState extends State<ArtistsPage> {
                 Expanded(
                   key: const ValueKey('artists-body'),
                   child: list.isEmpty
-                      ? Center(
-                          child: Text(tr(rows.isEmpty ? '暂无画师' : '没有匹配结果')),
+                      ? CustomScrollView(
+                          slivers: [
+                            SliverFillRemaining(
+                              hasScrollBody: false,
+                              child: Center(
+                                child: Text(
+                                  tr(rows.isEmpty ? '暂无画师' : '没有匹配结果'),
+                                ),
+                              ),
+                            ),
+                          ],
                         )
                       : widget.grid
                       ? ListView.builder(

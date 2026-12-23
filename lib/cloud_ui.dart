@@ -1,0 +1,777 @@
+part of 'main.dart';
+
+String _c(String k) {
+  const labels = {
+    'connectDav': [
+      '正在连接 WebDAV…',
+      '正在連線 WebDAV…',
+      'Connecting to WebDAV…',
+      'WebDAV に接続中…',
+    ],
+    'connectS3': ['正在连接 S3…', '正在連線 S3…', 'Connecting to S3…', 'S3 に接続中…'],
+    'cloudLoading': [
+      '正在读取云端数据…',
+      '正在讀取雲端資料…',
+      'Loading cloud data…',
+      'クラウドデータを読み込み中…',
+    ],
+    'localPresent': [
+      '本机已有记录，已暂停同步。请稍后在设置中配置。',
+      '本機已有記錄，已暫停同步。請稍後在設定中配置。',
+      'Local records found. Sync paused. Connect later in Settings.',
+      '端末にデータがあるため同期を停止しました。後で設定から接続してください。',
+    ],
+    'initialNote': [
+      '已有云端数据时将自动恢复，包含昵称、头像和偏好设置。空目录将创建新索引。',
+      '已有雲端資料時將自動還原，包含暱稱、頭像和偏好設定。空目錄將建立新索引。',
+      'Existing cloud data, including your profile and preferences, will be restored automatically. An empty folder gets a new index.',
+      'クラウドにデータがあればプロフィールと設定を含めて自動復元します。空のフォルダには索引を作成します。',
+    ],
+
+    'indexCreating': [
+      '正在创建云端索引…',
+      '正在建立雲端索引…',
+      'Creating cloud index…',
+      'クラウドの索引を作成中…',
+    ],
+    'indexRebuilding': [
+      '正在重建云端索引…',
+      '正在重建雲端索引…',
+      'Rebuilding cloud index…',
+      'クラウドの索引を再作成中…',
+    ],
+    'regionRequired': [
+      '请填写 Region',
+      '請填寫 Region',
+      'Enter a region',
+      'Region を入力してください',
+    ],
+
+    'newFolder': ['切换到新目录', '切換到新目錄', 'Switch folder', 'フォルダを切り替える'],
+    'folderNote': [
+      '同步已暂停。将使用 hoshie-app-data/。若新目录为空，将上传本机数据。旧目录会保留，不会自动搬移文件。',
+      '同步已暫停。將使用 hoshie-app-data/。新目錄為空時將上傳本機資料。舊目錄會保留，不會自動搬移檔案。',
+      'Sync paused. An empty hoshie-app-data/ folder will receive local data. The old folder will not be moved or deleted.',
+      '同期を停止しています。hoshie-app-data/ が空なら端末のデータを送信します。旧フォルダは移動・削除しません。',
+    ],
+
+    'sync': ['云同步', '雲端同步', 'Cloud sync', 'クラウド同期'],
+    'intro': [
+      '使用自己的云存储在设备之间同步。也可以稍后在设置中配置。',
+      '使用自己的雲端儲存空間在裝置間同步，也可以稍後在設定中配置。',
+      'Sync across devices using your own storage. You can set this up later in Settings.',
+      'お使いのストレージで端末間を同期します。あとから設定することもできます。',
+    ],
+    'setup': ['配置云同步', '設定雲端同步', 'Set up cloud sync', '同期を設定'],
+    'later': ['暂时跳过', '暫時略過', 'Skip for now', 'あとで'],
+    'off': ['未配置', '未設定', 'Not configured', '未設定'],
+    'now': ['立即同步', '立即同步', 'Sync now', '今すぐ同期'],
+    'interval': ['定时同步', '定時同步', 'Sync interval', '同期間隔'],
+    'never': ['不定时同步', '關閉定時同步', 'No scheduled sync', '定期同期なし'],
+    'minutes': ['分钟', '分鐘', 'min', '分'],
+    'hint': [
+      '启动、返回前台和修改数据后自动同步。后台仅上传无冲突的改动。',
+      '啟動、回到前景和修改資料後自動同步。背景僅上傳無衝突的變更。',
+      'Sync on launch, resume and after edits. Background tasks only upload changes without conflicts.',
+      '起動時、復帰時、変更後に同期。バックグラウンドでは競合のない変更のみ送信します。',
+    ],
+    'privacy': [
+      '将上传约稿、付款、联系人、头像和个人资料。云端文件未做端到端加密，请使用私有目录，并先导出 ZIP 备份。',
+      '將上傳委託、付款、聯絡人、頭像和個人資料。無端對端加密，請使用私人目錄並先匯出 ZIP 備份。',
+      'Includes orders, payments, contacts, avatars and profile. No end-to-end encryption. Use private storage and export a ZIP first.',
+      '依頼・支払い・連絡先・画像・プロフィールを送信します。エンドツーエンド暗号化なし。非公開の保存先と ZIP バックアップをご利用ください。',
+    ],
+    'user': ['用户名', '使用者名稱', 'Username', 'ユーザー名'],
+    'password': ['应用密码', '應用程式密碼', 'App password', 'アプリパスワード'],
+    'url': [
+      '现有目录地址（HTTPS）',
+      '現有目錄網址（HTTPS）',
+      'Existing folder URL (HTTPS)',
+      '既存フォルダの URL（HTTPS）',
+    ],
+    'connect': ['验证并同步', '驗證並同步', 'Verify and sync', '検証して同期'],
+    'test': ['测试连接', '測試連線', 'Test connection', '接続テスト'],
+    'ok': ['连接测试成功', '連線測試成功', 'Connection verified', '接続できました'],
+    'done': ['同步完成', '同步完成', 'Synced', '同期しました'],
+    'pending': ['待同步', '待同步', 'Pending', '未同期'],
+    'disconnect': ['断开连接', '中斷連線', 'Disconnect', '接続解除'],
+    'keep': [
+      '保留本地和云端文件，移除此设备上的连接凭据。',
+      '保留本機與雲端檔案，移除此裝置的連線憑證。',
+      'Keep local and remote files and remove credentials on this device.',
+      '端末とクラウドのデータを残し、この端末の認証情報を削除します。',
+    ],
+    'review': [
+      '请手动同步并核对云端数据',
+      '請手動同步並核對雲端資料',
+      'Sync manually to review remote data',
+      '手動同期で内容を確認してください',
+    ],
+    'conflict': [
+      '检测到冲突，已暂停自动同步',
+      '偵測到衝突，已暫停自動同步',
+      'Sync paused due to a conflict',
+      '競合により自動同期を停止しました',
+    ],
+    'choose': [
+      '云端已有数据。请选择要保留的一方，或取消并先备份。',
+      '雲端已有資料。請選擇保留哪一方，或取消並先備份。',
+      'Cloud data exists. Choose which copy to keep or cancel to back up first.',
+      'クラウドにデータがあります。残す側を選ぶか、キャンセルしてバックアップしてください。',
+    ],
+    'upload': [
+      '用本机全部数据覆盖云端',
+      '用本機全部資料覆蓋雲端',
+      'Replace all cloud data with local data',
+      '端末の内容でクラウド全体を上書き',
+    ],
+    'download': [
+      '用云端全部数据覆盖本机',
+      '用雲端全部資料覆蓋本機',
+      'Replace all local data with cloud data',
+      'クラウドの内容で端末全体を上書き',
+    ],
+    'confirm': [
+      '确认覆盖？未同步的修改将丢失，无法撤销。',
+      '確認覆蓋？未同步的變更將遺失，無法復原。',
+      'Overwrite? Unsynced changes will be lost. This cannot be undone.',
+      '上書きしますか？未同期の変更は失われ、元に戻せません。',
+    ],
+    'address': [
+      '请检查 HTTPS 地址和连接参数',
+      '請檢查 HTTPS 網址和連線參數',
+      'Check HTTPS URL and connection settings',
+      'HTTPS URL と接続設定を確認してください',
+    ],
+    'failed': [
+      '同步失败，请检查网络、地址和凭据',
+      '同步失敗，請檢查網路、網址和憑證',
+      'Sync failed. Check network, address and credentials.',
+      '接続先と認証情報を確認してください',
+    ],
+    'standard': ['标准模式', '標準模式', 'Standard', '標準モード'],
+    'compatible': ['兼容模式', '相容模式', 'Compatibility', '互換モード'],
+    'standardHelp': [
+      '通过条件写入防止覆盖其他设备的修改，推荐多设备同步使用。',
+      '透過條件寫入避免覆蓋其他裝置的變更，建議用於多裝置同步。',
+      'Conditional writes protect other devices’ edits. Recommended for multiple devices.',
+      '条件付き書き込みで他の端末の変更を保護します。複数端末での利用におすすめです。',
+    ],
+    'compatibleHelp': [
+      '适合单设备备份，也可多设备同步。写入前后会核对内容，同时修改仍可能互相覆盖。',
+      '適合單裝置備份，也能多裝置同步。寫入前後會核對內容，同時修改仍可能互相覆蓋。',
+      'Recommended for one device. Multiple devices can sync, but simultaneous edits can overwrite each other despite checks before and after writing.',
+      '単一端末でのバックアップにおすすめです。複数端末でも同期できますが、書き込み前後に確認しても同時編集で上書きされる場合があります。',
+    ],
+    'createCheck': [
+      '服务未通过 If-None-Match 检查，可选择兼容模式。',
+      '服務未通過 If-None-Match 檢查，可選擇相容模式。',
+      'If-None-Match check failed. Try Compatibility.',
+      'If-None-Match の確認に失敗しました。互換モードを試してください。',
+    ],
+    'matchCheck': [
+      '服务未通过 If-Match 检查，可选择兼容模式。',
+      '服務未通過 If-Match 檢查，可選擇相容模式。',
+      'If-Match check failed. Try Compatibility.',
+      'If-Match の確認に失敗しました。互換モードを試してください。',
+    ],
+    'etag': [
+      '服务未返回强 ETag，可选择兼容模式。',
+      '服務未傳回強 ETag，可選擇相容模式。',
+      'Missing strong ETag. Try Compatibility.',
+      '強い ETag がありません。互換モードを試してください。',
+    ],
+    'staleTag': [
+      '内容更新后 ETag 未正确变化，可选择兼容模式。',
+      '內容更新後 ETag 未正確變更，可選擇相容模式。',
+      'ETag did not update correctly. Try Compatibility.',
+      'ETag が更新されません。互換モードを試してください。',
+    ],
+    'readback': [
+      '写入后读取的内容不一致，请检查缓存或存储服务。',
+      '寫入後讀取的內容不一致，請檢查快取或儲存服務。',
+      'Read-back mismatch. Check caching and storage.',
+      '書き込み後の内容が一致しません。キャッシュとストレージを確認してください。',
+    ],
+    'verifyIndex': [
+      '云端索引写入后发生变化，请核对数据后重试。',
+      '雲端索引寫入後發生變更，請核對資料後重試。',
+      'Remote index changed after writing. Check data before retrying.',
+      '書き込み後に索引が変わりました。内容を確認してください。',
+    ],
+    'cleanup': [
+      '无法删除测试文件，请检查删除权限。',
+      '無法刪除測試檔案，請檢查刪除權限。',
+      'Could not remove test file. Check delete permissions.',
+      'テストファイルを削除できません。権限を確認してください。',
+    ],
+    'busy': [
+      '同步正在进行，请稍后重试',
+      '同步進行中，請稍後再試',
+      'Sync in progress. Try again shortly.',
+      '同期中です。しばらくしてから再試行してください。',
+    ],
+    'rebuildTitle': [
+      '云端索引丢失，是否重建？',
+      '雲端索引遺失，要重建嗎？',
+      'Rebuild the missing cloud index?',
+      'クラウドの索引を再作成しますか？',
+    ],
+    'rebuildBody': [
+      '将根据本机数据重新上传所需文件并创建 head.json。仅存在于云端的记录不会自动恢复。请先确认本机数据完整，取消将暂停自动同步。',
+      '將依本機資料重新上傳所需檔案並建立 head.json。僅存在於雲端的記錄無法自動復原。請先確認本機資料完整，取消將暫停自動同步。',
+      'Recreate head.json and upload required files from this device. Cloud-only records cannot be recovered automatically. Check your local copy first. Cancel to pause automatic sync.',
+      'この端末のデータを使って必要なファイルを送信し、head.json を再作成します。クラウドのみの記録は復元できません。端末の内容を確認してください。キャンセルすると自動同期を停止します。',
+    ],
+    'rebuild': ['用本机数据重建', '用本機資料重建', 'Rebuild from this device', '端末から再作成'],
+    'missing': [
+      '云端索引丢失，已停止上传',
+      '雲端索引遺失，已停止上傳',
+      'Cloud index missing. Upload paused.',
+      'クラウド索引がないため送信を停止しました',
+    ],
+    'race': [
+      '数据已变化，请重试',
+      '資料已變更，請重試',
+      'Data changed. Retry.',
+      'データが変わりました。再試行してください',
+    ],
+    'invalid': [
+      '数据校验失败，已停止同步',
+      '資料驗證失敗，已停止同步',
+      'Validation failed. Sync stopped.',
+      'データ検証に失敗しました',
+    ],
+    'schedule': [
+      '后台任务注册失败，仍可前台同步',
+      '背景工作註冊失敗，仍可前景同步',
+      'Background scheduling failed. Foreground sync remains available.',
+      'バックグラウンド登録に失敗しました',
+    ],
+    'limit': [
+      '数据超出容量限制',
+      '資料超出容量限制',
+      'Data exceeds the size limit',
+      'データのサイズが上限を超えています',
+    ],
+  };
+  return labels[k == 'changed' ? 'race' : k]?[language] ?? k;
+}
+
+Widget cloudTile(Home home) => ListenableBuilder(
+  listenable: cloudRunner,
+  builder: (context, _) {
+    final c = cloudRunner.config;
+    return ListTile(
+      leading: const Icon(Icons.cloud_outlined),
+      title: Text(_c('sync')),
+      subtitle: Text(
+        cloudRunner.status != ''
+            ? _c(cloudRunner.status)
+            : c == null
+            ? _c('off')
+            : [
+                c['kind'],
+                cloudRunner.last?.toString().substring(0, 16),
+              ].whereType<String>().join(' · '),
+      ),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () async {
+        await Navigator.push<void>(
+          context,
+          MaterialPageRoute(builder: (_) => CloudPage(home.db, home.folder)),
+        );
+        if (context.mounted) {
+          home.refreshLanguage();
+        }
+      },
+    );
+  },
+);
+
+class CloudIntro extends StatelessWidget {
+  final Database db;
+  final Directory folder;
+  final VoidCallback finish;
+  const CloudIntro(this.db, this.folder, this.finish, {super.key});
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(_c('sync'))),
+    body: SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.all(24),
+        children: [
+          const SizedBox(height: 24),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Icon(
+              Icons.cloud_outlined,
+              size: 44,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+          ),
+          const SizedBox(height: 20),
+          Text('WebDAV · S3', style: Theme.of(context).textTheme.headlineSmall),
+          const SizedBox(height: 12),
+          Text(_c('intro')),
+          const SizedBox(height: 12),
+          Text(_c('initialNote')),
+          const SizedBox(height: 32),
+          FilledButton(
+            onPressed: () async {
+              await Navigator.push<void>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => CloudPage(db, folder, onboarding: true),
+                ),
+              );
+              if (context.mounted && cloudRunner.config != null) {
+                finish();
+              }
+            },
+            child: Text(_c('setup')),
+          ),
+          TextButton(onPressed: finish, child: Text(_c('later'))),
+        ],
+      ),
+    ),
+  );
+}
+
+class CloudPage extends StatefulWidget {
+  final Database db;
+  final Directory folder;
+  final bool onboarding;
+  const CloudPage(this.db, this.folder, {super.key, this.onboarding = false});
+  @override
+  State<CloudPage> createState() => _CloudPageState();
+}
+
+class _CloudPageState extends State<CloudPage> {
+  final runner = cloudRunner;
+  final draft = <String, String>{
+    'kind': 'WebDAV',
+    'url': '',
+    'user': '',
+    'secret': '',
+    'region': '',
+    'bucket': '',
+    'minutes': '30',
+  };
+  bool working = false;
+  String notice = '';
+  Future<bool> confirm(String title, String detail) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: Text(_c(title)),
+          content: Text(_c(detail)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: Text(tr('取消')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: Text(_c(title)),
+            ),
+          ],
+        ),
+      ) ==
+      true;
+  Future<void> selectMode(String mode) async {
+    if (working || runner.busy) {
+      return;
+    }
+    final current = runner.config ?? draft;
+    if ((current['writeMode'] ?? 'standard') == mode) {
+      return;
+    }
+    setState(() {
+      working = true;
+      notice = '';
+    });
+    try {
+      if (runner.config == null) {
+        draft['writeMode'] = mode;
+      } else {
+        if (mode == 'compatible' &&
+            !await confirm('compatible', 'compatibleHelp')) {
+          return;
+        }
+        if (!mounted) {
+          return;
+        }
+        await runner.changeMode({...current, 'writeMode': mode});
+        notice = 'ok';
+      }
+    } catch (e) {
+      notice = _errorCode(e);
+    } finally {
+      if (mounted) {
+        setState(() => working = false);
+      }
+    }
+  }
+
+  Widget modePicker(CloudMap cfg, TextStyle? style) {
+    final selected = usesCompatibility(cfg) ? 'compatible' : 'standard';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 10,
+          runSpacing: 4,
+          children: [
+            for (final mode in ['standard', 'compatible'])
+              ChoiceChip(
+                key: ValueKey('cloud-mode-$mode'),
+                label: Text(_c(mode)),
+                selected: selected == mode,
+                onSelected: (_) => selectMode(mode),
+              ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(_c('${selected}Help'), style: style),
+        const SizedBox(height: 12),
+      ],
+    );
+  }
+
+  Future<void> act(String action, {String? minutes}) async {
+    if (working || runner.busy) {
+      return;
+    }
+    setState(() {
+      working = true;
+      notice = '';
+    });
+    final migrating =
+        runner.config != null && runner.config?['folder'] != 'hoshie-app-data';
+    final setup = runner.config == null || migrating;
+    final cfg = Map<String, String>.of(runner.config ?? draft);
+    try {
+      if (action == 'disconnect') {
+        if (!await confirm('disconnect', 'keep')) {
+          return;
+        }
+        await _vault.delete(key: _slot);
+        runner.config = null;
+        runner.last = null;
+        runner.status = '';
+        runner.paused = false;
+        draft['region'] = '';
+        draft['secret'] = '';
+        draft['user'] = '';
+        draft.remove('writeMode');
+        try {
+          await _schedule(null);
+        } catch (_) {}
+        return;
+      }
+      if (minutes != null) {
+        cfg['minutes'] = minutes;
+        if (setup) {
+          draft['minutes'] = minutes;
+          return;
+        }
+        await _vault.write(key: _slot, value: jsonEncode(cfg));
+        runner.config = cfg;
+        try {
+          await _schedule(cfg);
+        } catch (_) {
+          notice = 'schedule';
+        }
+        return;
+      }
+      if (cfg['user']!.isEmpty || cfg['secret']!.isEmpty) {
+        throw const CloudIssue('address');
+      }
+      if (cfg['kind'] == 'S3' && (cfg['region'] ?? '').trim().isEmpty) {
+        throw const CloudIssue('regionRequired');
+      }
+      cloudRoot(cfg);
+      if (action == 'test') {
+        final client = RemoteFiles(cfg);
+        try {
+          await runner.testConnection(client, cfg);
+          notice = 'ok';
+        } finally {
+          client.close();
+        }
+        return;
+      }
+      if (migrating) {
+        if (!await confirm('newFolder', 'folderNote') || !mounted) {
+          return;
+        }
+      }
+      if (setup) {
+        cfg['pair'] = cloudNonce();
+        cfg['folder'] = 'hoshie-app-data';
+      }
+
+      bool safe() => mounted && ModalRoute.of(context)?.isCurrent == true;
+      try {
+        await runner.transfer(
+          widget.db,
+          widget.folder,
+          cfg,
+          safe,
+          setup: setup,
+          onboarding: widget.onboarding && runner.config == null,
+          confirmMissing: () async {
+            if (!mounted) {
+              return false;
+            }
+            return confirmIndexRebuild(context);
+          },
+        );
+      } on CloudChoice catch (choice) {
+        if (widget.onboarding && runner.config == null) {
+          throw const CloudIssue('localPresent');
+        }
+        runner.paused = true;
+        runner.status = choice.initial ? 'review' : 'conflict';
+        if (!mounted) {
+          return;
+        }
+        final direction = await showDialog<String>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: Text(_c(choice.initial ? 'sync' : 'conflict')),
+            content: Text(_c('choose')),
+            actions: [
+              for (final d in ['download', 'upload'])
+                TextButton(
+                  onPressed: () => Navigator.pop(c, d),
+                  child: Text(_c(d)),
+                ),
+              TextButton(
+                onPressed: () => Navigator.pop(c),
+                child: Text(tr('取消')),
+              ),
+            ],
+          ),
+        );
+        if (direction == null ||
+            !mounted ||
+            !await confirm(direction, 'confirm') ||
+            !mounted) {
+          return;
+        }
+        await runner.transfer(
+          widget.db,
+          widget.folder,
+          cfg,
+          safe,
+          setup: setup,
+          direction: direction,
+          approved: choice.token,
+        );
+      }
+      draft['secret'] = '';
+      notice = runner.status.isEmpty ? 'done' : runner.status;
+    } catch (e) {
+      notice = _errorCode(e);
+      if (notice == 'missing') {
+        runner.paused = true;
+        runner.status = 'missing';
+      }
+    } finally {
+      if (mounted) {
+        setState(() => working = false);
+      }
+    }
+  }
+
+  Widget field(String k, String label) {
+    final secret = k == 'secret' || (k == 'user' && draft['kind'] == 'S3');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: TextFormField(
+        key: ValueKey('${draft['kind']}-$k'),
+        initialValue: draft[k],
+        keyboardType: secret
+            ? TextInputType.visiblePassword
+            : TextInputType.text,
+        obscureText: secret,
+        enableSuggestions: !secret,
+        autocorrect: false,
+        enableIMEPersonalizedLearning: !secret,
+        decoration: InputDecoration(
+          labelText: label,
+          border: const OutlineInputBorder(),
+        ),
+        onChanged: (v) => draft[k] = k == 'secret' ? v : v.trim(),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: runner,
+    builder: (context, _) {
+      final cfg = runner.config ?? draft;
+      final first = runner.config == null;
+      final migrating = !first && cfg['folder'] != 'hoshie-app-data';
+      final busy = working || runner.busy;
+      final s3 = cfg['kind'] == 'S3';
+      final style = Theme.of(context).textTheme.bodySmall;
+      return PopScope(
+        canPop: !busy,
+        child: Scaffold(
+          appBar: AppBar(title: Text(_c('sync'))),
+          body: SafeArea(
+            child: AbsorbPointer(
+              absorbing: busy,
+              child: ListView(
+                padding: const EdgeInsets.all(20),
+                children: [
+                  if (busy && runner.indexPhase.isEmpty)
+                    const LinearProgressIndicator(),
+                  if (first) ...[
+                    Wrap(
+                      spacing: 10,
+                      children: [
+                        for (final name in ['WebDAV', 'S3'])
+                          ChoiceChip(
+                            label: Text(name),
+                            selected: cfg['kind'] == name,
+                            onSelected: (_) => setState(() {
+                              if (draft['kind'] != name) {
+                                draft['user'] = '';
+                                draft['secret'] = '';
+                                draft['url'] = '';
+                                draft.remove('writeMode');
+                              }
+                              draft['kind'] = name;
+                              notice = '';
+                            }),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+                    field('url', s3 ? 'Endpoint (HTTPS)' : _c('url')),
+                    if (s3) ...[
+                      field('bucket', 'Bucket'),
+                      field('region', 'Region'),
+                    ],
+                    field('user', s3 ? 'Access Key ID' : _c('user')),
+                    field('secret', s3 ? 'Secret Access Key' : _c('password')),
+                    modePicker(cfg, style),
+                    Text(_c('privacy'), style: style),
+                    TextButton(
+                      onPressed: () => act('test'),
+                      child: Text(_c('test')),
+                    ),
+                  ] else ...[
+                    Text(
+                      cfg['kind']!,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    Text(cloudRoot(cfg).toString(), style: style),
+                    const SizedBox(height: 10),
+                    Text(
+                      [
+                        '${_c('pending')} ${runner.pending}',
+                        runner.last?.toString().substring(0, 16),
+                      ].whereType<String>().join(' · '),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  if (!first && !migrating) modePicker(cfg, style),
+                  if (!migrating)
+                    menu<String>(_c('interval'), cfg['minutes']!, {
+                      for (final n in [15, 30, 60, 180, 360, 720, 1440, 0])
+                        '$n': n == 0 ? _c('never') : '$n ${_c('minutes')}',
+                    }, (v) => act('interval', minutes: v)),
+                  const SizedBox(height: 10),
+                  Text(_c('hint'), style: style),
+                  const SizedBox(height: 20),
+                  if (notice.isNotEmpty || runner.status.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text(
+                        _c(notice.isNotEmpty ? notice : runner.status),
+                      ),
+                    ),
+                  FilledButton(
+                    onPressed: () => act('run'),
+                    child: Text(
+                      _c(
+                        first
+                            ? 'connect'
+                            : migrating
+                            ? 'newFolder'
+                            : 'now',
+                      ),
+                    ),
+                  ),
+                  if (!first)
+                    TextButton(
+                      onPressed: () => act('disconnect'),
+                      child: Text(_c('disconnect')),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class CloudIndexProgress extends StatelessWidget {
+  const CloudIndexProgress({
+    super.key,
+    required this.child,
+    required this.phase,
+  });
+  final Widget child;
+  final String phase;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        child,
+        if (phase.isNotEmpty) ...[
+          const ModalBarrier(dismissible: false, color: Colors.black26),
+          SafeArea(
+            child: Center(
+              child: Card(
+                elevation: 2,
+                margin: const EdgeInsets.all(24),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 28,
+                    vertical: 24,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const CircularProgressIndicator(),
+                      const SizedBox(height: 16),
+                      Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          _c(phase),
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}

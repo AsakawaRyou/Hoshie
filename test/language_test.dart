@@ -57,7 +57,7 @@ void main() {
     expect(autoExchange, isTrue);
     expect(find.text('Profile'), findsOneWidget);
     expect(find.text('Skip'), findsOneWidget);
-    expect(find.text('Get started'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Next'), findsOneWidget);
     expect(find.text('H'), findsOneWidget);
     await tester.enterText(find.byType(TextFormField), '星河');
     await tester.pumpAndSettle();

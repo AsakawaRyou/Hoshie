@@ -47,9 +47,9 @@ Future<void> addExchange(Database db) async {
 bool autoExchange = true;
 const exchangeIntervals = [1, 3, 6, 12, 24, 0];
 int exchangeHours = 6;
-Future<Database> openStore() async {
+Future<Database> openStore({String? testPath}) async {
   return openDatabase(
-    '${await getDatabasesPath()}/hoshie.db',
+    testPath ?? '${await getDatabasesPath()}/hoshie.db',
     version: 16,
     onUpgrade: (db, old, next) async {
       if (old < 2) {

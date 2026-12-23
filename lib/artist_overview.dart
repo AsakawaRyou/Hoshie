@@ -216,8 +216,15 @@ class _ArtistOverviewState extends State<ArtistOverview> {
         ),
         for (final e in appointments)
           ListTile(
-            dense: true,
-            title: Text(e['title'] as String),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 20,
+              vertical: 3,
+            ),
+            title: Text(
+              e['title'] as String,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
             subtitle: Text(
               [
                 e['day'],

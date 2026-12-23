@@ -280,8 +280,10 @@ Future<void> replaceSnapshot(
   Database db,
   Directory folder,
   Directory temp,
-  Snapshot data,
-) async {
+  Snapshot data, {
+  Future<void> Function(Transaction)? beforeCloud,
+  Future<void> Function(Transaction)? afterCloud,
+}) async {
   final previous = referenced(await snapshot(db));
   final added = <File>[];
   int index = DateTime.now().microsecondsSinceEpoch;
@@ -304,6 +306,9 @@ Future<void> replaceSnapshot(
       }
     }
     await db.transaction((t) async {
+      if (beforeCloud != null) {
+        await beforeCloud(t);
+      }
       for (final table in backupTables.reversed) {
         await t.delete(table);
       }
@@ -314,6 +319,9 @@ Future<void> replaceSnapshot(
         }
       }
       requireBackup((await t.rawQuery('PRAGMA foreign_key_check')).isEmpty);
+      if (afterCloud != null) {
+        await afterCloud(t);
+      }
     });
   } catch (e) {
     for (final f in added) {

@@ -232,7 +232,7 @@ class _ProfilePageState extends State<ProfilePage> {
                   const SizedBox(height: 24),
                   FilledButton(
                     onPressed: busy ? null : () => save(),
-                    child: Text(tr('开始使用')),
+                    child: Text(tr('下一步')),
                   ),
                 ],
               ],
@@ -295,6 +295,7 @@ class _SettingsPageState extends State<SettingsPage> {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => showPage(OrderSettingsPage(home.db, home.folder)),
           ),
+          cloudTile(home),
           ListTile(
             title: Text(tr('备份与恢复')),
             leading: const Icon(Icons.backup_outlined),
@@ -308,7 +309,7 @@ class _SettingsPageState extends State<SettingsPage> {
             trailing: const Icon(Icons.open_in_new),
             onTap: () => openLink(context, hoshieRepository),
           ),
-          const ListTile(title: Text('Hoshie'), subtitle: Text('0.7.5')),
+          const ListTile(title: Text('Hoshie'), subtitle: Text('0.8.0')),
         ],
       ),
     );
