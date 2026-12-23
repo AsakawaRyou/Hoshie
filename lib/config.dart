@@ -1,0 +1,701 @@
+part of 'main.dart';
+
+Widget menu<T extends Object>(
+  String label,
+  T selected,
+  Map<T, String> items,
+  ValueChanged<T> onPick, {
+  Map<T, int>? colors,
+}) {
+  Widget text(T k) {
+    final tone = colors?[k];
+    final label = Text(
+      items[k] ?? tr('未设置'),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+    if (tone == null) {
+      return label;
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        CircleAvatar(radius: 5, backgroundColor: Color(tone)),
+        const SizedBox(width: 8),
+        Flexible(child: label),
+      ],
+    );
+  }
+
+  return Row(
+    children: [
+      Text(label),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: PopupMenuButton<T>(
+            onOpened: dismissEditorKeyboard,
+            requestFocus: false,
+            tooltip: label,
+            initialValue: items.containsKey(selected) ? selected : null,
+            constraints: const BoxConstraints(
+              minWidth: 152,
+              maxWidth: 232,
+              maxHeight: 360,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            itemBuilder: (_) => [
+              for (final k in items.keys)
+                PopupMenuItem<T>(value: k, child: text(k)),
+            ],
+            onSelected: onPick,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 210, minHeight: 52),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(child: text(selected)),
+                  const Icon(Icons.arrow_drop_down),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
+class Palette extends StatefulWidget {
+  final int value;
+  final ValueChanged<int> changed;
+  const Palette(this.value, this.changed, {super.key});
+  @override
+  State<Palette> createState() => _PaletteState();
+}
+
+class _PaletteState extends State<Palette> {
+  String hex(int n) => n.toRadixString(16).substring(2).toUpperCase();
+  late final controller = TextEditingController(text: hex(widget.value));
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Wrap(
+        children: [
+          for (final n in [
+            defaultSeed,
+            0xff3ed9fd,
+            0xff4278d9,
+            0xff7861bb,
+            0xffc877ad,
+            0xffcd5548,
+            0xffe3a237,
+            0xff369b79,
+            0xff53636a,
+          ])
+            IconButton(
+              tooltip: '#${hex(n)}',
+              onPressed: () {
+                controller.text = hex(n);
+                context.findAncestorStateOfType<_DraftGuardState>()?.colorInput(
+                  false,
+                );
+                widget.changed(n);
+              },
+              icon: CircleAvatar(
+                radius: 15,
+                backgroundColor: Color(n),
+                child: n == widget.value
+                    ? Icon(
+                        Icons.check,
+                        size: 18,
+                        color: Color(n).computeLuminance() > .45
+                            ? Colors.black
+                            : Colors.white,
+                      )
+                    : null,
+              ),
+            ),
+        ],
+      ),
+      const SizedBox(height: 10),
+      TextFormField(
+        controller: controller,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
+        decoration: InputDecoration(
+          labelText: tr('自定义色值'),
+          hintText: '#3ED9FD',
+          border: const OutlineInputBorder(),
+          suffixIcon: Icon(Icons.circle, color: Color(widget.value)),
+        ),
+        validator: (v) => valid(v!) ? null : tr('请输入六位十六进制色值'),
+        onChanged: (v) {
+          context.findAncestorStateOfType<_DraftGuardState>()?.colorInput(
+            !valid(v),
+          );
+          if (valid(v)) {
+            widget.changed(
+              0xff000000 + int.parse(v.trim().replaceFirst('#', ''), radix: 16),
+            );
+          }
+        },
+      ),
+    ],
+  );
+  bool valid(String v) => RegExp(r'^#?[a-fA-F0-9]{6}$').hasMatch(v.trim());
+}
+
+class CurrencyPage extends StatefulWidget {
+  final Database db;
+  final VoidCallback refresh;
+  final bool first;
+  final VoidCallback? back;
+  const CurrencyPage(
+    this.db,
+    this.refresh, {
+    this.first = false,
+    this.back,
+    super.key,
+  });
+  @override
+  State<CurrencyPage> createState() => _CurrencyPageState();
+}
+
+class _CurrencyPageState extends State<CurrencyPage> {
+  String currency = unit;
+  Future<void> custom([String? code]) async {
+    final added = await Navigator.push<String>(
+      context,
+      MaterialPageRoute<String>(
+        builder: (_) => CustomUnitPage(widget.db, code: code),
+      ),
+    );
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      if (added != null && added.isNotEmpty && code == null) {
+        currency = added;
+      }
+      if (!units.containsKey(currency)) {
+        currency = unit;
+      }
+    });
+  }
+
+  bool saving = false;
+  Future<void> save() async {
+    if (saving) {
+      return;
+    }
+    setState(() => saving = true);
+    try {
+      if (!widget.first) {
+        await widget.db.update('prefs', {'unit': currency}, where: 'id=1');
+      }
+      unit = currency;
+      if (!mounted) {
+        return;
+      }
+      if (widget.first) {
+        widget.refresh();
+      } else {
+        Navigator.pop(context);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => saving = false);
+        message(context, '${tr('无法保存')} $e');
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      leading: widget.first ? BackButton(onPressed: widget.back) : null,
+      title: Text(widget.first ? tr('选择主要币种') : tr('主要币种')),
+    ),
+    body: SafeArea(
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(
+              widget.first
+                  ? tr('新约稿会默认使用此币种，之后可以在「我的」中更改。')
+                  : tr('新设置只影响新约稿，已有记录的币种保持不变。'),
+            ),
+          ),
+          Expanded(
+            child: ListView(
+              children: [
+                for (final e in units.entries)
+                  ListTile(
+                    title: Text(unitLabel(e.key)),
+                    leading: SizedBox(width: 42, child: Text(e.key)),
+                    selected: e.key == currency,
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (e.key == currency) const Icon(Icons.check),
+                        if (!builtinUnits.containsKey(e.key))
+                          IconButton(
+                            tooltip: tr('编辑'),
+                            icon: const Icon(Icons.edit_outlined),
+                            onPressed: () => custom(e.key),
+                          ),
+                      ],
+                    ),
+                    onTap: saving
+                        ? null
+                        : () => setState(() => currency = e.key),
+                  ),
+                ListTile(
+                  leading: const Icon(Icons.add),
+                  title: Text(tr('自定义币种')),
+                  onTap: () => custom(),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: saving ? null : save,
+                child: Text(widget.first ? tr('下一步') : tr('保存')),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class StylePage extends StatefulWidget {
+  final Database db;
+  final int mode;
+  final ValueChanged<int> apply;
+  const StylePage(this.db, this.mode, this.apply, {super.key});
+  @override
+  State<StylePage> createState() => _StylePageState();
+}
+
+class _StylePageState extends State<StylePage> {
+  late int selected = widget.mode;
+  int color = seed;
+  final form = GlobalKey<FormState>();
+  bool saving = false;
+  Future<void> save() async {
+    if (saving || !form.currentState!.validate()) {
+      return;
+    }
+    setState(() => saving = true);
+    try {
+      await widget.db.transaction((t) async {
+        await t.update('prefs', {'seed': color}, where: 'id=1');
+        await t.insert('settings', {
+          'key': 'theme',
+          'value': selected,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      });
+      seed = color;
+      if (!mounted) {
+        return;
+      }
+      widget.apply(selected);
+      Navigator.pop(context);
+    } catch (e) {
+      if (mounted) {
+        setState(() => saving = false);
+        message(context, '${tr('无法保存')} $e');
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final brightness = selected == 0
+        ? MediaQuery.platformBrightnessOf(context)
+        : selected == 1
+        ? Brightness.light
+        : Brightness.dark;
+    return _DraftGuard(
+      values: [selected, color],
+      busy: saving,
+      child: Theme(
+        data: hoshieTheme(brightness, previewSeed: color),
+        child: Scaffold(
+          appBar: AppBar(
+            title: Text(tr('个性化外观')),
+            actions: [
+              TextButton(
+                onPressed: saving ? null : save,
+                child: Text(tr('保存')),
+              ),
+            ],
+          ),
+          body: AbsorbPointer(
+            absorbing: saving,
+            child: Form(
+              key: form,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(tr('显示模式')),
+                    const SizedBox(height: 12),
+                    AppearancePicker(
+                      mode: selected,
+                      onChange: (v) => setState(() => selected = v),
+                    ),
+                    const SizedBox(height: 28),
+                    Text(tr('应用主题色')),
+                    const SizedBox(height: 10),
+                    Palette(color, (v) => setState(() => color = v)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Map<String, String> get unitNames => {
+  for (final e in units.entries) e.key: '${e.key}  ${unitLabel(e.key)}',
+};
+
+class Catalog extends StatefulWidget {
+  final Database db;
+  final String group;
+  const Catalog(this.db, this.group, {super.key});
+  @override
+  State<Catalog> createState() => _CatalogState();
+}
+
+class _CatalogState extends State<Catalog> {
+  Future<void> edit([RowData? row]) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute<int>(
+        builder: (_) => OptionEditor(widget.db, widget.group, row),
+      ),
+    );
+    await loadConfig(widget.db);
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  bool saving = false;
+  Future<void> move(int from, int to) async {
+    if (saving) {
+      return;
+    }
+    final category = widget.group;
+    final before = choices;
+    final rows = options(category);
+    final target = to;
+    if (from == target) {
+      return;
+    }
+    rows.insert(target, rows.removeAt(from));
+    final ranked = <RowData>[
+      for (int i = 0; i < rows.length; i++) {...rows[i], 'rank': i},
+    ];
+    setState(() {
+      saving = true;
+      choices = [
+        ...before.where((row) => row['category'] != category),
+        ...ranked,
+      ];
+    });
+    try {
+      await widget.db.transaction((t) async {
+        for (final row in ranked) {
+          final count = await t.update(
+            'options',
+            {'rank': row['rank']},
+            where: 'id=? AND category=?',
+            whereArgs: [row['id'], category],
+          );
+          if (count != 1) {
+            throw StateError('Missing option');
+          }
+        }
+      });
+    } catch (_) {
+      choices = before;
+      if (mounted) {
+        message(context, tr('保存失败'));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => saving = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = options(widget.group);
+    return PopScope(
+      canPop: !saving,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(
+            tr(
+              widget.group == 'tag'
+                  ? '标签管理'
+                  : widget.group == 'stage'
+                  ? '进度阶段'
+                  : '约稿平台',
+            ),
+          ),
+        ),
+        floatingActionButton: FloatingActionButton(
+          onPressed: saving ? null : () => edit(),
+          child: const Icon(Icons.add),
+        ),
+        body: widget.group == 'tag' && rows.isEmpty
+            ? Center(child: Text(tr('暂无标签')))
+            : ReorderableListView.builder(
+                buildDefaultDragHandles: false,
+                onReorderItem: move,
+                padding: const EdgeInsets.only(bottom: 96),
+                itemCount: rows.length,
+                itemBuilder: (_, i) {
+                  final o = rows[i];
+                  return ListTile(
+                    key: ValueKey(o['id']),
+                    leading: widget.group == 'tag' || o['tint'] == null
+                        ? null
+                        : CircleAvatar(
+                            radius: 5,
+                            backgroundColor: Color(o['tint'] as int),
+                          ),
+                    minLeadingWidth: 10,
+                    title: widget.group == 'tag'
+                        ? Align(
+                            alignment: Alignment.centerLeft,
+                            child: OrderTagChip(o),
+                          )
+                        : Text(choiceName(o)),
+                    subtitle: o['kind'] == null
+                        ? null
+                        : Text(tr(o['kind'] as String)),
+                    onTap: saving ? null : () => edit(o),
+                    trailing: ReorderableDragStartListener(
+                      index: i,
+                      enabled: !saving,
+                      child: const SizedBox.square(
+                        dimension: 48,
+                        child: Icon(Icons.drag_handle),
+                      ),
+                    ),
+                  );
+                },
+              ),
+      ),
+    );
+  }
+}
+
+class OptionEditor extends StatefulWidget {
+  final Database db;
+  final String group;
+  final RowData? row;
+  const OptionEditor(this.db, this.group, this.row, {super.key});
+  @override
+  State<OptionEditor> createState() => _OptionEditorState();
+}
+
+class _OptionEditorState extends State<OptionEditor> {
+  late String name = widget.row == null ? '' : choiceName(widget.row!);
+  late String type = widget.row?['kind'] as String? ?? '进行中';
+  late int tint = widget.row?['tint'] as int? ?? seed;
+  bool get stage => widget.group == 'stage';
+  final form = GlobalKey<FormState>();
+  bool busy = false;
+  Future<void> save({bool remove = false}) async {
+    if (busy || (!remove && !form.currentState!.validate())) {
+      return;
+    }
+    if (remove &&
+        !await confirm(
+          context,
+          tr('删除“{}”？', choiceName(widget.row!)),
+          tr(
+            widget.group == 'tag' ? '此标签会从所有约稿中移除，约稿将保留。' : '已关联约稿的选项需要先解除关联。',
+          ),
+        )) {
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    setState(() => busy = true);
+    try {
+      int? newId;
+      final g = widget.group;
+      final old = widget.row;
+      final stored = old != null && name.trim() == choiceName(old)
+          ? old['name'] as String
+          : name.trim();
+      final fields = {
+        'category': g,
+        'name': stored,
+        'kind': stage ? type : null,
+        'tint': stage ? null : tint,
+        'rank':
+            old?['rank'] ??
+            (options(g).isEmpty ? 0 : (options(g).last['rank'] as int) + 1),
+      };
+      await widget.db.transaction((t) async {
+        if (old == null) {
+          newId = await t.insert('options', fields);
+          return;
+        }
+        final args = [old['name']];
+        if (remove) {
+          if (stage && options(g).length == 1) {
+            throw tr('至少保留一个阶段');
+          }
+          if (g != 'tag' &&
+              (await t.query(
+                'orders',
+                where: '$g=?',
+                whereArgs: args,
+                limit: 1,
+              )).isNotEmpty) {
+            throw tr('请先修改使用该选项的约稿');
+          }
+          await t.delete('options', where: 'id=?', whereArgs: [old['id']]);
+        } else {
+          await t.update(
+            'options',
+            fields,
+            where: 'id=?',
+            whereArgs: [old['id']],
+          );
+          if (g != 'tag') {
+            await t.update(
+              'orders',
+              {g: stored},
+              where: '$g=?',
+              whereArgs: args,
+            );
+          }
+        }
+      });
+      if (mounted) {
+        Navigator.pop(context, newId);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => busy = false);
+        message(context, e is DatabaseException ? tr('名称重复或写入失败') : '$e');
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => _DraftGuard(
+    values: [name, type, tint],
+    busy: busy,
+    child: Scaffold(
+      appBar: AppBar(
+        title: Text(
+          widget.group == 'tag'
+              ? tr(widget.row == null ? '新建标签' : '编辑标签')
+              : stage
+              ? tr('进度阶段')
+              : tr('约稿平台'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: busy ? null : () => save(),
+            child: Text(tr('保存')),
+          ),
+        ],
+      ),
+      body: Form(
+        key: form,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            children: [
+              TextFormField(
+                initialValue: name,
+                maxLength: 28,
+                onChanged: (s) => setState(() => name = s),
+                validator: (v) => v!.trim().isEmpty ? tr('请输入名称') : null,
+                decoration: InputDecoration(
+                  labelText: tr('名称'),
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              if (widget.group == 'tag')
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: OrderTagChip({
+                    'name': name.trim().isEmpty ? tr('标签') : name.trim(),
+                    'tint': tint,
+                  }),
+                ),
+              if (stage) ...[
+                menu(tr('统计归类'), type, {
+                  for (final s in classes) s: tr(s),
+                }, (s) => setState(() => type = s)),
+                Text(tr('修改归类会同步影响历史约稿的首页统计。')),
+              ] else
+                Palette(tint, (v) => setState(() => tint = v)),
+              if (widget.row != null)
+                TextButton(
+                  onPressed: busy ? null : () => save(remove: true),
+                  child: Text(tr('删除')),
+                ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+Future<bool> confirm(BuildContext context, String title, String body) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: Text(tr('取消')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: Text(tr('删除')),
+          ),
+        ],
+      ),
+    ) ??
+    false;

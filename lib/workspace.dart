@@ -1,0 +1,514 @@
+part of 'main.dart';
+
+class DeadlineText extends StatelessWidget {
+  final RowData order;
+  final bool brief;
+  const DeadlineText(this.order, {this.brief = false, super.key});
+  @override
+  Widget build(BuildContext context) {
+    final n = daysLeft(order, DateTime.now());
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final urgent = n != null && n <= 7;
+    final color = n == null || n > 7
+        ? colors.onSurfaceVariant
+        : n < 0
+        ? colors.error
+        : n <= 3
+        ? (theme.brightness == Brightness.dark
+              ? const Color(0xffffbb72)
+              : const Color(0xffa04700))
+        : colors.primary;
+    final hint = n == null || n > 7
+        ? ''
+        : n < 0
+        ? tr('已逾期 {} 天', -n)
+        : n == 0
+        ? tr('今天交稿')
+        : tr('剩余 {} 天', n);
+    final date = order['due'] as String? ?? '';
+    return Text(
+      [
+        if (!brief) date.isEmpty ? tr('未定') : date,
+        if (urgent) hint,
+      ].join(' · '),
+      style: theme.textTheme.bodySmall?.copyWith(
+        color: color,
+        fontWeight: urgent ? FontWeight.w600 : FontWeight.w400,
+      ),
+    );
+  }
+}
+
+class OrderFilter {
+  final Map<String, Set<Object>> groups;
+  String from, to;
+  int? low, high, paidMin, paidMax;
+  String paidCode = unit;
+  final ranges = <String, String>{};
+  factory OrderFilter.period(
+    DateTime d, {
+    bool year = false,
+    bool payment = false,
+  }) {
+    final start = dateKey(DateTime(d.year, year ? 1 : d.month, 1));
+    final end = dateKey(DateTime(d.year, year ? 13 : d.month + 1, 0));
+    final f = OrderFilter();
+    if (payment) {
+      f.ranges.addAll({'paidFrom': start, 'paidTo': end});
+    } else {
+      f.from = start;
+      f.to = end;
+    }
+    return f;
+  }
+  bool inRange(String k, Object? value) {
+    final a = ranges[k + 'From'] ?? '', b = ranges[k + 'To'] ?? '';
+    if (a.isEmpty && b.isEmpty) {
+      return true;
+    }
+    return value is String &&
+        value.isNotEmpty &&
+        value.compareTo(a) >= 0 &&
+        (b.isEmpty || value.compareTo(b) <= 0);
+  }
+
+  bool hasRange(String k) =>
+      (ranges[k + 'From'] ?? '').isNotEmpty ||
+      (ranges[k + 'To'] ?? '').isNotEmpty;
+  OrderFilter() : groups = {}, from = '', to = '';
+  OrderFilter.copy(OrderFilter source)
+    : groups = {
+        for (final e in source.groups.entries) e.key: {...e.value},
+      },
+      from = source.from,
+      to = source.to,
+      low = source.low,
+      high = source.high {
+    ranges.addAll(source.ranges);
+    paidMin = source.paidMin;
+    paidMax = source.paidMax;
+    paidCode = (paidMin == null && paidMax == null) ? unit : source.paidCode;
+  }
+  int get count =>
+      ['paid', 'due', 'completed'].where(hasRange).length +
+      (paidMin != null || paidMax != null ? 1 : 0) +
+      groups.values.where((g) => g.isNotEmpty).length +
+      (from.isNotEmpty || to.isNotEmpty ? 1 : 0) +
+      (low != null || high != null ? 1 : 0);
+  bool accepts(RowData o) {
+    for (final e in groups.entries) {
+      if (e.value.isEmpty) {
+        continue;
+      }
+      final Iterable<Object?> values = switch (e.key) {
+        'characters' => characterIds(o),
+        'tags' => orderTagIds(o),
+        'kind' => <Object?>{kind(o)},
+        'payment' => <Object?>{payState(o)},
+        _ => <Object?>{o[e.key]},
+      };
+      if (!values.any(e.value.contains)) {
+        return false;
+      }
+    }
+    final day = o['orderedOn'] as String? ?? '';
+    if ((from.isNotEmpty || to.isNotEmpty) && day.isEmpty) {
+      return false;
+    }
+    if (from.isNotEmpty && day.compareTo(from) < 0 ||
+        to.isNotEmpty && day.compareTo(to) > 0) {
+      return false;
+    }
+    if (!inRange('due', o['due']) || !inRange('completed', o['completedOn'])) {
+      return false;
+    }
+    if (hasRange('paid') &&
+        !installments(o).any((p) => inRange('paid', p['paidOn']))) {
+      return false;
+    }
+    if (paidMin != null || paidMax != null) {
+      final value = grossBase(o);
+      if (o['base'] != paidCode ||
+          paidMin != null && value < paidMin! ||
+          paidMax != null && value > paidMax!) {
+        return false;
+      }
+    }
+    final price = o['price'] as int? ?? 0;
+    return (low == null || price >= low!) && (high == null || price <= high!);
+  }
+}
+
+class FilterPage extends StatefulWidget {
+  final OrderFilter filter;
+  final List<RowData> people;
+  final List<String> artists;
+  const FilterPage(this.filter, this.people, this.artists, {super.key});
+  @override
+  State<FilterPage> createState() => _FilterPageState();
+}
+
+class _FilterPageState extends State<FilterPage> {
+  late final f = OrderFilter.copy(widget.filter);
+  late String lo = f.low == null ? '' : decimal(f.low!),
+      hi = f.high == null ? '' : decimal(f.high!);
+  late String pLo = f.paidMin == null ? '' : decimal(f.paidMin!),
+      pHi = f.paidMax == null ? '' : decimal(f.paidMax!);
+  void apply() {
+    f.paidMin = pLo.isEmpty ? null : cents(pLo);
+    f.paidMax = pHi.isEmpty ? null : cents(pHi);
+    for (final key in ['paid', 'due', 'completed']) {
+      final a = f.ranges[key + 'From'] ?? '', b = f.ranges[key + 'To'] ?? '';
+      if (b.isNotEmpty && a.compareTo(b) > 0) {
+        message(context, tr('请检查日期或金额范围'));
+        return;
+      }
+    }
+    f.low = lo.isEmpty ? null : cents(lo);
+    f.high = hi.isEmpty ? null : cents(hi);
+    if (pLo.isNotEmpty && f.paidMin == null ||
+        pHi.isNotEmpty && f.paidMax == null ||
+        f.paidMin != null && f.paidMax != null && f.paidMin! > f.paidMax! ||
+        lo.isNotEmpty && f.low == null ||
+        hi.isNotEmpty && f.high == null ||
+        f.low != null && f.high != null && f.low! > f.high! ||
+        f.to.isNotEmpty && f.from.compareTo(f.to) > 0) {
+      message(context, tr('请检查日期或金额范围'));
+      return;
+    }
+    Navigator.pop(context, f);
+  }
+
+  Widget section(String title, String key, Map<Object, String> labels) {
+    if (labels.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final chosen = f.groups.putIfAbsent(key, () => <Object>{});
+    return ExpansionTile(
+      key: PageStorageKey(key),
+      tilePadding: EdgeInsets.zero,
+      title: Text(tr(title)),
+      trailing: chosen.isEmpty ? null : Text(chosen.length.toString()),
+      expandedAlignment: Alignment.centerLeft,
+      children: [
+        Wrap(
+          spacing: 6,
+          children: [
+            for (final e in labels.entries)
+              FilterChip(
+                label: Text(e.value),
+                selected: chosen.contains(e.key),
+                onSelected: (yes) => setState(() {
+                  if (yes) {
+                    chosen.add(e.key);
+                  } else {
+                    chosen.remove(e.key);
+                  }
+                }),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget day(bool start, [String prefix = '']) {
+    final key = prefix + (start ? 'From' : 'To');
+    final value = prefix.isEmpty
+        ? (start ? f.from : f.to)
+        : f.ranges[key] ?? '';
+    void chooseDay(String v) => setState(() {
+      if (prefix.isNotEmpty) {
+        f.ranges[key] = v;
+      } else if (start) {
+        f.from = v;
+      } else {
+        f.to = v;
+      }
+    });
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(
+        tr(
+          prefix.isEmpty
+              ? (start ? '下单起始日' : '下单结束日')
+              : (start ? '起始日' : '结束日'),
+        ),
+      ),
+      subtitle: value.isEmpty ? null : Text(value),
+      trailing: value.isEmpty
+          ? const Icon(Icons.date_range)
+          : IconButton(
+              onPressed: () => chooseDay(''),
+              icon: const Icon(Icons.clear),
+            ),
+      onTap: () async {
+        final d = await showDatePicker(
+          context: context,
+          firstDate: DateTime(1900),
+          lastDate: DateTime(2200),
+          initialDate: DateTime.tryParse(value) ?? DateTime.now(),
+        );
+        if (mounted && d != null) {
+          chooseDay(dateKey(d));
+        }
+      },
+    );
+  }
+
+  Widget limit(bool min, {bool paid = false}) => Expanded(
+    child: TextFormField(
+      initialValue: paid ? (min ? pLo : pHi) : (min ? lo : hi),
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      decoration: InputDecoration(
+        labelText: tr(min ? '最低金额' : '最高金额'),
+        border: const OutlineInputBorder(),
+      ),
+      onChanged: (v) {
+        if (paid) {
+          if (min) {
+            pLo = v.trim();
+          } else {
+            pHi = v.trim();
+          }
+        } else if (min) {
+          lo = v.trim();
+        } else {
+          hi = v.trim();
+        }
+      },
+    ),
+  );
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text(tr('高级筛选')),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, OrderFilter()),
+          child: Text(tr('重置')),
+        ),
+      ],
+    ),
+    bottomNavigationBar: SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: FilledButton(onPressed: apply, child: Text(tr('应用筛选'))),
+      ),
+    ),
+    body: ListView(
+      padding: const EdgeInsets.all(18),
+      children: [
+        Text(
+          tr('同类任选其一，不同条件同时满足。'),
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        section('付款状态', 'payment', {for (final v in payStates) v: tr(v)}),
+        section('阶段分类', 'kind', {for (final v in classes) v: tr(v)}),
+        section('绘制进度', 'stage', {
+          for (final r in options('stage')) r['name']!: choiceName(r),
+        }),
+        section('约稿平台', 'platform', {
+          '': tr('未指定'),
+          for (final r in options('platform')) r['name']!: choiceName(r),
+        }),
+        section('画师', 'artist', {for (final v in widget.artists) v: v}),
+        section('角色', 'characters', {
+          for (final r in widget.people) r['id']!: r['name'] as String,
+        }),
+        section('标签', 'tags', {
+          for (final r in options('tag')) r['id']!: r['name'] as String,
+        }),
+        section('授权', 'license', {
+          for (final v in [...rights, '未设置']) v: tr(v),
+        }),
+        section('约稿币种', 'currency', {
+          for (final code in units.keys) code: code,
+        }),
+        ExpansionTile(
+          key: const PageStorageKey('range-ordered'),
+          tilePadding: EdgeInsets.zero,
+          initiallyExpanded: f.from.isNotEmpty || f.to.isNotEmpty,
+          title: Text(tr('下单日期')),
+          children: [day(true), day(false)],
+        ),
+        for (final entry in {
+          'paid': '付款日期',
+          'due': '交稿期限',
+          'completed': '完成日期',
+        }.entries)
+          ExpansionTile(
+            key: PageStorageKey('range-${entry.key}'),
+            tilePadding: EdgeInsets.zero,
+            initiallyExpanded: f.hasRange(entry.key),
+            title: Text(tr(entry.value)),
+            children: [day(true, entry.key), day(false, entry.key)],
+          ),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Text(tr('总金额（原币种）')),
+        ),
+        Row(children: [limit(true), const SizedBox(width: 12), limit(false)]),
+        menu<String>(tr('已支付（主币种）'), f.paidCode, {
+          for (final code in units.keys) code: code,
+        }, (code) => setState(() => f.paidCode = code)),
+        Row(
+          children: [
+            limit(true, paid: true),
+            const SizedBox(width: 12),
+            limit(false, paid: true),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
+class StatsPage extends StatelessWidget {
+  final List<RowData> orders;
+  const StatsPage(this.orders, {super.key});
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final theme = Theme.of(context);
+    Widget heading(String label) => Padding(
+      padding: const EdgeInsets.only(top: 22, bottom: 10),
+      child: Text(
+        tr(label),
+        style: theme.textTheme.titleMedium?.copyWith(
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+    Widget breakdown(String field, String title) {
+      final groups = <String, List<RowData>>{};
+      for (final o in orders) {
+        final key = o[field] as String;
+        groups.putIfAbsent(key, () => <RowData>[]).add(o);
+      }
+      final keys = groups.keys.toList()
+        ..sort((a, b) => groups[b]!.length.compareTo(groups[a]!.length));
+      return ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        title: Text(tr(title)),
+        children: [
+          for (final k in keys)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                "${k.isEmpty ? tr('未指定') : displayOption(field, k)} · ${orderCount(groups[k]!.length)}",
+              ),
+              subtitle: Text(totals(groups[k]!)),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {
+                final f = OrderFilter();
+                f.groups[field] = {k};
+                Navigator.pop(context, f);
+              },
+            ),
+        ],
+      );
+    }
+
+    return Scaffold(
+      appBar: AppBar(title: Text(tr('数据统计'))),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+        children: [
+          Text(tr('按下单日统计数量，按付款和退款日期统计净实付。'), style: theme.textTheme.bodySmall),
+          if (orders.any((o) => installments(o).any((p) => p['paidOn'] == '')))
+            Text(tr('未填写付款日期的金额仅计入累计实付。')),
+          OrderCounts(orders, now, onSelect: (f) => Navigator.pop(context, f)),
+          heading('近十二个月'),
+          SpendingTrend(orders, now),
+          ExpansionTile(
+            title: Text(tr('每月明细')),
+            tilePadding: EdgeInsets.zero,
+            children: [
+              for (int i = 0; i < 12; i++)
+                Builder(
+                  builder: (_) {
+                    final month = DateTime(now.year, now.month - i);
+                    return ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        '${dateKey(month).substring(0, 7)}   ·   ${orderCount(orderCounts(orders, month)[2])}',
+                      ),
+                      subtitle: Text(periodTotal(orders, month, monthly: true)),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () =>
+                          Navigator.pop(context, OrderFilter.period(month)),
+                    );
+                  },
+                ),
+            ],
+          ),
+          breakdown('artist', '按画师'),
+          breakdown('platform', '按平台'),
+          breakdown('currency', '约稿币种'),
+          breakdown('stage', '绘制进度'),
+        ],
+      ),
+    );
+  }
+}
+
+class CharacterSummary extends StatelessWidget {
+  final List<RowData> rows;
+  const CharacterSummary(this.rows, {super.key});
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    Widget cell(String name, String value) => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(tr(name), style: theme.textTheme.bodySmall),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+    return Container(
+      padding: const EdgeInsets.all(16),
+      margin: const EdgeInsets.symmetric(vertical: 14),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              cell('全部约稿', '${rows.length}'),
+              cell('进行中', '${rows.where((r) => kind(r) == '进行中').length}'),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              cell('累计实付', totals(rows)),
+              cell('本年实付', periodTotal(rows, DateTime.now(), monthly: false)),
+            ],
+          ),
+          if (rows.any((o) => characterIds(o).length > 1))
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                tr('多角色约稿按整份金额计入。'),
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
