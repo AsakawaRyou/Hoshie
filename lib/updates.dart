@@ -117,6 +117,7 @@ Future<void> _checkAtStartup(BuildContext context) async {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text('${_updateText("new")} $tag'),
+        persist: false,
         duration: const Duration(seconds: 8),
         action: SnackBarAction(
           label: _updateText('view'),
