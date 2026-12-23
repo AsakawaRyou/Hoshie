@@ -29,6 +29,7 @@ part 'updates.dart';
 part 'cloud_refresh.dart';
 part 'cloud_engine.dart';
 part 'cloud_ui.dart';
+part 'cloud_edit.dart';
 part 'draft_guard.dart';
 part 'artists.dart';
 part 'artist_overview.dart';

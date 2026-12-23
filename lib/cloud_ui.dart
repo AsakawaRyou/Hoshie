@@ -386,6 +386,24 @@ class _CloudPageState extends State<CloudPage> {
         ),
       ) ==
       true;
+  Future<void> editConnection() async {
+    final current = runner.config;
+    if (working || runner.busy || current == null) {
+      return;
+    }
+    final saved = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute<bool>(
+        builder: (_) =>
+            _ConnectionEditor(widget.db, Map<String, String>.of(current)),
+      ),
+    );
+    if (saved == true && mounted) {
+      setState(() => notice = '');
+      message(context, _editCloudLabel('saved'));
+    }
+  }
+
   Future<void> selectMode(String mode) async {
     if (working || runner.busy) {
       return;
@@ -679,6 +697,15 @@ class _CloudPageState extends State<CloudPage> {
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                     Text(cloudRoot(cfg).toString(), style: style),
+                    if (!migrating)
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: TextButton.icon(
+                          onPressed: busy ? null : editConnection,
+                          icon: const Icon(Icons.edit_outlined, size: 18),
+                          label: Text(_editCloudLabel('edit')),
+                        ),
+                      ),
                     const SizedBox(height: 10),
                     Text(
                       [

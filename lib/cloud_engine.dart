@@ -312,7 +312,8 @@ Future<bool> runCloud(
   if (!compatible && head != null && !strongTag(head.tag)) {
     throw const CloudIssue('etag');
   }
-  if (head == null && link != null) {
+  final editedTarget = config['editedTarget'] == '1';
+  if (head == null && (link != null || editedTarget)) {
     await authorizeIndexRebuild(
       remote,
       background: background,
@@ -479,7 +480,8 @@ Future<bool> runCloud(
           throw const CloudIssue('changed');
         }
       }
-      if ((onboarding || (head == null && link != null)) && !canApply()) {
+      if ((onboarding || (head == null && (link != null || editedTarget))) &&
+          !canApply()) {
         throw const CloudIssue('changed');
       }
       await publishCloudIndex(remote, _indexName, head, bytes, compatible);
@@ -624,6 +626,87 @@ bool canInitializeCloud({
     ].every((name) => records[name]?.isEmpty == true);
 
 class CloudRunner extends ChangeNotifier {
+  Future<bool> verifyEdit(
+    Database db,
+    CloudMap original,
+    CloudMap candidate,
+    bool save,
+    Future<bool> Function(bool) approve,
+    bool Function() active,
+  ) async {
+    if (busy || checking || !mapEquals(config, original)) {
+      throw const CloudIssue('busy');
+    }
+    final client = RemoteFiles(candidate);
+    busy = true;
+    indexPhase = _connecting(candidate);
+    notifyListeners();
+    try {
+      await client.probe();
+      if (!save) {
+        return true;
+      }
+      Future<String?> readDataset() async {
+        final head = await client.read(_indexName);
+        if (head != null &&
+            !usesCompatibility(candidate) &&
+            !strongTag(head.tag)) {
+          throw const CloudIssue('etag');
+        }
+        return editedCloudDataset(head);
+      }
+
+      final dataset = await readDataset();
+      final rows = await db.rawQuery(
+        'SELECT dataset FROM cloud_link WHERE pair=? AND generation=(SELECT generation FROM local_dataset)',
+        [original['pair']],
+      );
+      final same =
+          dataset != null &&
+          rows.length == 1 &&
+          rows.single['dataset'] == dataset;
+      final updated = Map<String, String>.of(candidate);
+      if (!same) {
+        indexPhase = '';
+        notifyListeners();
+        if (!active() || !await approve(dataset == null) || !active()) {
+          return false;
+        }
+        indexPhase = _connecting(candidate);
+        notifyListeners();
+        if (await readDataset() != dataset) {
+          throw const CloudIssue('changed');
+        }
+        updated['pair'] = cloudNonce();
+        updated['editedTarget'] = '1';
+      }
+      if (!active() || !mapEquals(config, original)) {
+        throw const CloudIssue('changed');
+      }
+      await _vault.write(key: _slot, value: jsonEncode(updated));
+      config = updated;
+      if (!same) {
+        paused = true;
+        last = null;
+        status = 'review';
+        try {
+          await _schedule(updated);
+        } catch (_) {
+          status = 'schedule';
+        }
+      } else if (!paused) {
+        status = '';
+        next = DateTime.now();
+      }
+      return true;
+    } finally {
+      client.close();
+      indexPhase = '';
+      busy = false;
+      notifyListeners();
+    }
+  }
+
   final indexProgress = ValueNotifier<(int, int)>((0, 0));
   String _connecting(CloudMap cfg) =>
       cfg['kind'] == 'S3' ? 'connectS3' : 'connectDav';
