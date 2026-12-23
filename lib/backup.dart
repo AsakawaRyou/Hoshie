@@ -532,6 +532,8 @@ class _BackupPageState extends State<BackupPage> {
             subtitle: Text(tr('选择 Hoshie ZIP 文件，核对内容后再恢复。')),
             onTap: () => transfer(true),
           ),
+          const Divider(),
+          reportEntry(context, widget.home.db, busy),
           if (status.isNotEmpty)
             Padding(
               padding: const EdgeInsets.all(16),

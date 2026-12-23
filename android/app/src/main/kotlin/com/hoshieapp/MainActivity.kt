@@ -14,6 +14,8 @@ import java.util.zip.ZipOutputStream
 
 // Hoshie documents bridge
 class MainActivity : FlutterActivity() {
+    private var reportTables: List<*>? = null
+    private var reportFormat = ""
     private var pending: MethodChannel.Result? = null
     private var work: File? = null
     private var media: File? = null
@@ -53,6 +55,27 @@ class MainActivity : FlutterActivity() {
                             startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
                             result.success(true)
                         }
+                        "statisticsExport" -> {
+                            if (pending != null) {
+                                result.error("busy", null, null)
+                            } else {
+                                val format = requireNotNull(call.argument<String>("format"))
+                                val mime = when (format) {
+                                    "csv" -> "text/csv"
+                                    "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                                    "json" -> "application/json"
+                                    else -> throw IllegalArgumentException("format")
+                                }
+                                val request = Intent(Intent.ACTION_CREATE_DOCUMENT)
+                                    .addCategory(Intent.CATEGORY_OPENABLE)
+                                    .setType(mime)
+                                    .putExtra(Intent.EXTRA_TITLE, requireNotNull(call.argument<String>("name")))
+                                reportTables = requireNotNull(call.argument<List<*>>("tables"))
+                                reportFormat = format
+                                pending = result
+                                startActivityForResult(request, 47203)
+                            }
+                        }
                         "export", "import" -> {
                             if (pending != null) {
                                 result.error("busy", null, null)
@@ -76,13 +99,36 @@ class MainActivity : FlutterActivity() {
                         else -> result.notImplemented()
                     }
                 } catch (e: Exception) {
-                    if (pending === result) pending = null
+                    if (pending === result) { pending = null; reportTables = null }
                     result.error("document", e.message, null)
                 }
             }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == 47203) {
+            val reply = pending ?: return
+            val tables = reportTables ?: return
+            val format = reportFormat
+            reportTables = null
+            val uri = data?.data
+            if (resultCode != Activity.RESULT_OK || uri == null) {
+                pending = null
+                reply.success(false)
+                return
+            }
+            Thread {
+                try {
+                    requireNotNull(contentResolver.openOutputStream(uri, "wt")).use {
+                        HoshieReport.write(it, format, tables)
+                    }
+                    runOnUiThread { pending = null; reply.success(true) }
+                } catch (e: Exception) {
+                    runOnUiThread { pending = null; reply.error("statistics", e.message, null) }
+                }
+            }.start()
+            return
+        }
         if (requestCode != 47201 && requestCode != 47202) {
             super.onActivityResult(requestCode, resultCode, data)
             return

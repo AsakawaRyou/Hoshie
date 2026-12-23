@@ -23,6 +23,7 @@ part 'groups.dart';
 part 'order_tags.dart';
 part 'currency_order.dart';
 part 'backup.dart';
+part 'report.dart';
 part 'calendar.dart';
 part 'reminders.dart';
 part 'editor.dart';
