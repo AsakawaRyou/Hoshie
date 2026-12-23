@@ -2,6 +2,8 @@
 
 一款面向约稿人的个人约稿管理应用。
 
+目前支持[Android端](https://github.com/AsakawaRyou/Hoshie/releases)，后续更新计划支持Windows端与云同步。
+
 ## 主要功能
 
 - 约稿管理与进度追踪
