@@ -292,43 +292,46 @@ class OrderCounts extends StatelessWidget {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (int i = 0; i < 3; i++)
-            Expanded(
-              child: InkWell(
-                onTap: onSelect == null
-                    ? null
-                    : () => onSelect!(
-                        i == 0
-                            ? OrderFilter()
-                            : OrderFilter.period(now, year: i == 1),
-                      ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Column(
-                    children: [
-                      Text(
-                        counts[i].toString(),
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w600,
+      child: Material(
+        type: MaterialType.transparency,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (int i = 0; i < 3; i++)
+              Expanded(
+                child: InkWell(
+                  onTap: onSelect == null
+                      ? null
+                      : () => onSelect!(
+                          i == 0
+                              ? OrderFilter()
+                              : OrderFilter.period(now, year: i == 1),
                         ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        tr(['全部约稿', '本年约稿', '本月约稿'][i]),
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Column(
+                      children: [
+                        Text(
+                          counts[i].toString(),
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 3),
+                        Text(
+                          tr(['全部约稿', '本年约稿', '本月约稿'][i]),
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
