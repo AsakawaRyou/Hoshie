@@ -307,6 +307,7 @@ Future<void> replaceSnapshot(
       for (final table in backupTables.reversed) {
         await t.delete(table);
       }
+      await resetAfterZipRestore(t);
       for (final table in backupTables) {
         for (final row in data[table]!) {
           await t.insert(table, row);

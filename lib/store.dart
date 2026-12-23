@@ -1,4 +1,5 @@
 import 'package:sqflite/sqflite.dart';
+part 'sync_store.dart';
 
 const stages = ['计划中', '已排单', '草稿', '线稿', '上色', '待确认', '已完成', '已取消'];
 typedef RowData = Map<String, Object?>;
@@ -49,7 +50,7 @@ int exchangeHours = 6;
 Future<Database> openStore() async {
   return openDatabase(
     '${await getDatabasesPath()}/hoshie.db',
-    version: 15,
+    version: 16,
     onUpgrade: (db, old, next) async {
       if (old < 2) {
         await extend(db);
@@ -110,6 +111,9 @@ Future<Database> openStore() async {
       if (old < 15) {
         await addExchange(db);
       }
+      if (old < 16) {
+        await installLocalStore(db);
+      }
     },
     onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
     onCreate: (db, version) async {
@@ -136,6 +140,7 @@ Future<Database> openStore() async {
       await addJournal(db);
       await addEvents(db);
       await addExchange(db);
+      await installLocalStore(db);
     },
   );
 }
