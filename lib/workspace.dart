@@ -229,13 +229,7 @@ class _FilterPageState extends State<FilterPage> {
     });
     return ListTile(
       contentPadding: EdgeInsets.zero,
-      title: Text(
-        tr(
-          prefix.isEmpty
-              ? (start ? '下单起始日' : '下单结束日')
-              : (start ? '起始日' : '结束日'),
-        ),
-      ),
+      title: Text(tr(start ? '起始日' : '结束日')),
       subtitle: value.isEmpty ? null : Text(value),
       trailing: value.isEmpty
           ? const Icon(Icons.date_range)

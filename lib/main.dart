@@ -25,6 +25,7 @@ import 'strings.dart';
 import 'appearance.dart';
 part 'language.dart';
 part 'profile.dart';
+part 'updates.dart';
 part 'cloud_refresh.dart';
 part 'cloud_engine.dart';
 part 'cloud_ui.dart';
@@ -407,6 +408,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _checkAtStartup(context);
+      }
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         cloudRunner.start(this);

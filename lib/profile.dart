@@ -1,5 +1,7 @@
 part of 'main.dart';
 
+const _hoshieVersion = '0.8.2';
+
 String displayName(String value) =>
     value.trim().isEmpty ? 'Hoshie' : value.trim();
 
@@ -309,7 +311,12 @@ class _SettingsPageState extends State<SettingsPage> {
             trailing: const Icon(Icons.open_in_new),
             onTap: () => openLink(context, hoshieRepository),
           ),
-          const ListTile(title: Text('Hoshie'), subtitle: Text('0.8.1')),
+          ListTile(
+            title: Text(_updateText('title')),
+            subtitle: const Text('Hoshie v$_hoshieVersion'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => showPage(const _UpdatesPage()),
+          ),
         ],
       ),
     );
