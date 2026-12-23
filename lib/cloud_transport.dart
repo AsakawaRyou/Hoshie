@@ -1,4 +1,7 @@
 import 'dart:async';
+
+import 'cloud_limits.dart';
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -134,6 +137,12 @@ class RemoteFiles implements CloudStorage {
       req.contentLength = data.length;
     }
     _sign(req, data);
+    try {
+      await reserveCloudRequest();
+    } catch (_) {
+      req.abort();
+      rethrow;
+    }
     if (data.isNotEmpty) {
       req.add(data);
     }

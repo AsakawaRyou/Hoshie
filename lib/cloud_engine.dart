@@ -287,6 +287,7 @@ Future<bool> runCloud(
   bool background = false,
   bool onboarding = false,
   void Function()? onRestore,
+  void Function(int, int)? onIndexProgress,
   void Function(bool)? onIndexStart,
 }) async {
   await _makeState(db);
@@ -424,7 +425,17 @@ Future<bool> runCloud(
         if (doc != null)
           ...List<String>.from(doc['media'] as List? ?? const []),
       };
-      for (final hash in next.values.toSet().difference(known)) {
+      final objects = next.values.toSet().difference(known);
+      final report = head == null && !background ? onIndexProgress : null;
+      final total = objects.length + local.files.length + 1;
+      var done = 0;
+      report?.call(0, total);
+      void completed() {
+        done++;
+        report?.call(done, total);
+      }
+
+      for (final hash in objects) {
         final bytes = local.bodies[hash]!;
         final body = jsonDecode(utf8.decode(bytes));
         final rows = body is List ? body : [body['row']];
@@ -439,10 +450,12 @@ Future<bool> runCloud(
                 await file.readAsBytes(),
                 compatible,
               );
+              completed();
             }
           }
         }
         await putCloudObject(remote, hash, bytes, compatible);
+        completed();
       }
       final bytes = utf8.encode(
         jsonEncode({
@@ -470,6 +483,7 @@ Future<bool> runCloud(
         throw const CloudIssue('changed');
       }
       await publishCloudIndex(remote, _indexName, head, bytes, compatible);
+      completed();
     }
     if (compatible && pull && !push) {
       final latest = await remote.read(_indexName);
@@ -610,6 +624,7 @@ bool canInitializeCloud({
     ].every((name) => records[name]?.isEmpty == true);
 
 class CloudRunner extends ChangeNotifier {
+  final indexProgress = ValueNotifier<(int, int)>((0, 0));
   String _connecting(CloudMap cfg) =>
       cfg['kind'] == 'S3' ? 'connectS3' : 'connectDav';
   Future<void> testConnection(RemoteFiles client, CloudMap cfg) async {
@@ -814,7 +829,11 @@ class CloudRunner extends ChangeNotifier {
           indexPhase = 'cloudLoading';
           notifyListeners();
         },
+        onIndexProgress: (done, total) {
+          indexProgress.value = (done, total);
+        },
         onIndexStart: (rebuild) {
+          indexProgress.value = (0, 0);
           indexPhase = rebuild ? 'indexRebuilding' : 'indexCreating';
           notifyListeners();
         },
@@ -843,6 +862,7 @@ class CloudRunner extends ChangeNotifier {
       return changed;
     } finally {
       indexPhase = '';
+      indexProgress.value = (0, 0);
       remote.close();
       busy = false;
       notifyListeners();

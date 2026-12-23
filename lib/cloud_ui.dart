@@ -761,7 +761,29 @@ class CloudIndexProgress extends StatelessWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const CircularProgressIndicator(),
+                      ValueListenableBuilder<(int, int)>(
+                        valueListenable: cloudRunner.indexProgress,
+                        builder: (context, counts, child) {
+                          final (done, total) = counts;
+                          if (total == 0 ||
+                              (phase != 'indexCreating' &&
+                                  phase != 'indexRebuilding')) {
+                            return const CircularProgressIndicator();
+                          }
+                          return Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              CircularProgressIndicator(value: done / total),
+                              const SizedBox(height: 14),
+                              Text(
+                                '$done / $total · ${done * 100 ~/ total}%',
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                            ],
+                          );
+                        },
+                      ),
                       const SizedBox(height: 16),
                       Semantics(
                         liveRegion: true,
