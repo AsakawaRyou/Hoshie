@@ -39,7 +39,13 @@ Future<void> authorizeIndexRebuild(
   if (background || confirm == null || !canApply() || !await confirm()) {
     throw const CloudIssue('missing');
   }
-  if (!canApply() || await remote.read(_indexName) != null) {
+  if (!canApply()) {
+    throw const CloudIssue('changed');
+  }
+  if (remote is RemoteFiles && !remote.s3) {
+    await remote.ensureRebuildFolder();
+  }
+  if (!canApply() || await remote.read(_indexName) != null || !canApply()) {
     throw const CloudIssue('changed');
   }
 }

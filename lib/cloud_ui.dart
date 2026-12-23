@@ -2,6 +2,13 @@ part of 'main.dart';
 
 String _c(String k) {
   const labels = {
+    'davFolder409': [
+      '无法创建 hoshie-app-data（HTTP 409）。请检查 WebDAV 地址对应的上级目录是否存在，并确认有创建文件夹的权限。',
+      '無法建立 hoshie-app-data（HTTP 409）。請檢查 WebDAV 上層目錄是否存在，並確認有建立資料夾的權限。',
+      'Could not create hoshie-app-data (HTTP 409). Check that the configured WebDAV parent folder exists and allows creating folders.',
+      'hoshie-app-data を作成できません（HTTP 409）。WebDAV の親フォルダが存在し、フォルダを作成できることを確認してください。',
+    ],
+
     'connectDav': [
       '正在连接 WebDAV…',
       '正在連線 WebDAV…',

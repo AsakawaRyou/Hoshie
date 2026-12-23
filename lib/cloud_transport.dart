@@ -173,6 +173,21 @@ class RemoteFiles implements CloudStorage {
     await _send('PUT', key, data: data, match: match, create: create);
   }
 
+  // Called only for a confirmed rebuild. Never recreate user-supplied ancestors.
+  Future<void> ensureRebuildFolder() async {
+    if (s3) {
+      return;
+    }
+    try {
+      await _send('MKCOL', '');
+    } on CloudIssue catch (e) {
+      if (e.code == 'HTTP 409') {
+        throw const CloudIssue('davFolder409');
+      }
+      rethrow;
+    }
+  }
+
   Future<void> probe() async {
     if (!s3) {
       await _send('MKCOL', '');

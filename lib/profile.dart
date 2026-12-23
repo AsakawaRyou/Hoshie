@@ -309,7 +309,7 @@ class _SettingsPageState extends State<SettingsPage> {
             trailing: const Icon(Icons.open_in_new),
             onTap: () => openLink(context, hoshieRepository),
           ),
-          const ListTile(title: Text('Hoshie'), subtitle: Text('0.8.0')),
+          const ListTile(title: Text('Hoshie'), subtitle: Text('0.8.1')),
         ],
       ),
     );
