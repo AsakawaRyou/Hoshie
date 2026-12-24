@@ -238,13 +238,7 @@ class _ArtistsPageState extends State<ArtistsPage> {
               ],
             ),
       onTap: () => showArtist(row),
-      trailing: row['url'] == ''
-          ? const Icon(Icons.chevron_right)
-          : IconButton(
-              tooltip: tr('打开主页'),
-              icon: const Icon(Icons.open_in_new),
-              onPressed: () => openLink(context, row['url'] as String),
-            ),
+      trailing: const Icon(Icons.chevron_right),
     );
   }
 
