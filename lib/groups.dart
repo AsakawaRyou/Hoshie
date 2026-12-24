@@ -114,7 +114,14 @@ class PendingSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sums = currencyTotals(orders, pending: true);
-    final estimated = mergePendingRates(sums, unit, rates);
+    final original = Map<String, int>.of(sums);
+    final converted = <String, int>{};
+    final estimated = mergePendingRates(
+      sums,
+      unit,
+      rates,
+      converted: converted,
+    );
     final codes = orderedCodes(sums.keys);
     if (estimated) {
       codes.remove(unit);
@@ -140,17 +147,16 @@ class PendingSummary extends StatelessWidget {
         for (final code in codes.take(expanded ? codes.length : 2))
           Padding(
             padding: const EdgeInsets.only(bottom: 2),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                amount(code, sums[code] ?? 0),
-                maxLines: 1,
-                style: style?.copyWith(
-                  color: theme.colorScheme.primary,
-                  fontWeight: FontWeight.w600,
-                ),
+            child: _pendingValue(
+              code,
+              sums[code] ?? 0,
+              style?.copyWith(
+                color: theme.colorScheme.primary,
+                fontWeight: FontWeight.w600,
               ),
+              original,
+              converted,
+              estimated && code == unit,
             ),
           ),
         if (codes.length > 2)

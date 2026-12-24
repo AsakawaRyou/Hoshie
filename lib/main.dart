@@ -38,6 +38,7 @@ part 'artist_overview.dart';
 part 'ordering.dart';
 part 'groups.dart';
 part 'pending_fx.dart';
+part 'fx_details.dart';
 part 'order_tags.dart';
 part 'currency_order.dart';
 part 'backup.dart';

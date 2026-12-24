@@ -11,7 +11,12 @@ Future<void> _readHomeFxPreference() async {
 }
 
 // Only the temporary totals map is changed. Round once per source currency.
-bool mergePendingRates(Map<String, int> sums, String base, FxTable? table) {
+bool mergePendingRates(
+  Map<String, int> sums,
+  String base,
+  FxTable? table, {
+  Map<String, int>? converted,
+}) {
   if (table == null) {
     return false;
   }
@@ -31,6 +36,9 @@ bool mergePendingRates(Map<String, int> sums, String base, FxTable? table) {
     final previous = sums[base] ?? 0;
     if (previous > 0x7fffffffffffffff - value) {
       continue;
+    }
+    if (converted != null) {
+      converted[code] = value;
     }
     sums[base] = previous + value;
     sums.remove(code);
