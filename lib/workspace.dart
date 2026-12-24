@@ -480,8 +480,10 @@ class CharacterSummary extends StatelessWidget {
       child: Column(
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               cell('全部约稿', '${rows.length}'),
+              cell('本年约稿', orderCounts(rows, DateTime.now())[1].toString()),
               cell('进行中', '${rows.where((r) => kind(r) == '进行中').length}'),
             ],
           ),

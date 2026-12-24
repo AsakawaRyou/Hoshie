@@ -11,6 +11,7 @@ class SpendingTrend extends StatefulWidget {
 class _SpendingTrendState extends State<SpendingTrend> {
   int index = 11;
   bool line = false;
+  bool byCount = false;
   late final months = List.generate(
     12,
     (i) => DateTime(widget.now.year, widget.now.month - 11 + i),
@@ -28,12 +29,36 @@ class _SpendingTrendState extends State<SpendingTrend> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final c = theme.colorScheme;
-    final values = [for (final row in sums) row[code] ?? 0];
+    final values = byCount
+        ? <int>[for (final m in months) orderCounts(widget.orders, m)[2]]
+        : <int>[for (final row in sums) row[code] ?? 0];
+    String display(int pos) =>
+        byCount ? orderCount(values[pos]) : amount(code, values[pos]);
     final month = months[index];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (codes.length > 1)
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Wrap(
+            spacing: 8,
+            children: [
+              for (final mode in [false, true])
+                ChoiceChip(
+                  key: ValueKey(mode ? 'trend-count' : 'trend-money'),
+                  label: Text(
+                    (mode
+                        ? const ['稿件数', '稿件數', 'Orders', '依頼数']
+                        : const ['金额', '金額', 'Amount', '金額'])[language],
+                  ),
+                  selected: byCount == mode,
+                  showCheckmark: false,
+                  onSelected: (_) => setState(() => byCount = mode),
+                ),
+            ],
+          ),
+        ),
+        if (!byCount && codes.length > 1)
           menu<String>(tr('币种'), code, {
             for (final k in codes) k: k,
           }, (k) => setState(() => code = k)),
@@ -50,7 +75,7 @@ class _SpendingTrendState extends State<SpendingTrend> {
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
-                      amount(code, values[index]),
+                      display(index),
                       style: theme.textTheme.titleLarge?.copyWith(
                         color: c.primary,
                         fontWeight: FontWeight.w600,
@@ -83,7 +108,7 @@ class _SpendingTrendState extends State<SpendingTrend> {
                       button: true,
                       selected: i == index,
                       label:
-                          '${dateKey(months[i]).substring(0, 7)} · ${amount(code, values[i])}',
+                          '${dateKey(months[i]).substring(0, 7)} · ${display(i)}',
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onTap: () => setState(() => index = i),

@@ -53,6 +53,8 @@ part 'events.dart';
 part 'media.dart';
 part 'exchange.dart';
 part 'trend.dart';
+part 'home_pending.dart';
+part 'home_sections.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -286,6 +288,76 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   final folded = <Object>{};
   List<String> artistNames = [];
   bool showAllCurrencies = false;
+  final _collapsedSections = <String>{};
+  final _changedSections = <String>{};
+  Future<void> _sectionWrites = Future<void>.value();
+  Future<void> _restoreSections() async {
+    for (final id in ['scheduled', 'due', 'unpaid']) {
+      try {
+        final stored = await _vault.read(key: 'hoshie.home.fold.$id');
+        if (!mounted) {
+          return;
+        }
+        if (stored == '1' && !_changedSections.contains(id)) {
+          setState(() {
+            _collapsedSections.add(id);
+          });
+        }
+      } catch (_) {
+        continue;
+      }
+    }
+  }
+
+  void _toggleSection(String id) {
+    final close = !_collapsedSections.contains(id);
+    setState(() {
+      _changedSections.add(id);
+      if (close) {
+        _collapsedSections.add(id);
+      } else {
+        _collapsedSections.remove(id);
+      }
+    });
+    _sectionWrites = _sectionWrites.then<void>((_) async {
+      try {
+        await _vault.write(
+          key: 'hoshie.home.fold.$id',
+          value: close ? '1' : '0',
+        );
+      } catch (_) {
+        if (mounted) {
+          message(context, tr('保存失败'));
+        }
+      }
+    });
+  }
+
+  List<Widget> _section(
+    String id,
+    String title,
+    List<RowData> rows,
+    Widget Function(RowData) tile,
+  ) {
+    final closed = homeSectionClosed(
+      rows.length,
+      _collapsedSections.contains(id),
+    );
+    return [
+      if (rows.length <= 4)
+        heading(tr(title))
+      else
+        HomeSectionHeading(
+          title: tr(title),
+          count: rows.length,
+          closed: closed,
+          onTap: () => _toggleSection(id),
+        ),
+      if (!closed)
+        for (final row in rows) tile(row),
+    ];
+  }
+
   DateTime selectedDay = DateTime.now();
   Map<String, List<OrderEvent>> events = {};
   int revision = 0;
@@ -412,6 +484,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _restoreSections();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _checkAtStartup(context);
@@ -634,27 +707,32 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           },
           () => open(const ReminderPage()),
         ),
-        if (booked.isNotEmpty) ...[
-          heading(tr('排单安排')),
-          for (final o in booked) scheduleTile(o, 'scheduled'),
-        ],
-        heading(tr('交稿安排')),
+        if (booked.isNotEmpty)
+          ..._section(
+            'scheduled',
+            '排单安排',
+            booked,
+            (o) => scheduleTile(o, 'scheduled'),
+          ),
+        ..._section('due', '交稿安排', upcoming, (o) => scheduleTile(o, 'due')),
         if (upcoming.isEmpty)
           empty(
             orders.isEmpty ? tr('点击右下角的 +，记录第一份约稿') : tr('暂无进行中的约稿'),
             Icons.event_available_outlined,
           ),
-        for (final o in upcoming) scheduleTile(o, 'due'),
-        if (unpaid.isNotEmpty) ...[
-          heading(tr('待付款')),
-          for (final o in unpaid)
-            ListTile(
-              title: Text('${o['title']}'),
-              subtitle: Text('${o['artist']}'),
-              trailing: Text(amount(o['currency'], balance(o))),
+        if (unpaid.isNotEmpty)
+          ..._section(
+            'unpaid',
+            '待付款',
+            unpaid,
+            (o) => HomePendingTile(
+              title: '${o['title']}',
+              artist: o['artist']?.toString() ?? '',
+              currency: '${o['currency']}',
+              cents: balance(o),
               onTap: () => details(o),
             ),
-        ],
+          ),
       ],
     );
   }
