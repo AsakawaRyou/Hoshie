@@ -136,6 +136,7 @@ ThemeData hoshieTheme(Brightness brightness, {int? previewSeed}) {
         color: colors.onSurface,
       ),
     ),
+
     floatingActionButtonTheme: FloatingActionButtonThemeData(
       foregroundColor: colors.onPrimary,
       backgroundColor: colors.primary,
@@ -1092,8 +1093,19 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 ],
               ),
             ),
-      floatingActionButton: !ready || page > 2
+      floatingActionButton: !ready || page > 3
           ? null
+          : page == 3
+          ? FloatingActionButton(
+              tooltip: tr('添加画师'),
+              onPressed: () {
+                final state = _syncArtists.currentState;
+                if (state != null && !state.loading) {
+                  state.addArtist();
+                }
+              },
+              child: const Icon(Icons.add),
+            )
           : FloatingActionButton(
               tooltip: page == 2 ? tr('添加角色') : tr('添加约稿'),
               onPressed: () {

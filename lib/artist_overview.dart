@@ -1,5 +1,65 @@
 part of 'main.dart';
 
+class ArtistContactInfo extends StatelessWidget {
+  final String url, contact;
+  const ArtistContactInfo({
+    super.key,
+    required this.url,
+    required this.contact,
+  });
+  @override
+  Widget build(BuildContext context) {
+    final link = url.trim(), info = contact.trim();
+    if (link.isEmpty && info.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final theme = Theme.of(context);
+    return Material(
+      color: theme.colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (link.isNotEmpty)
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+              title: Text(
+                link,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.primary,
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: const Icon(Icons.open_in_new, size: 18),
+              onTap: () => openLink(context, link),
+            ),
+          if (link.isNotEmpty && info.isNotEmpty)
+            const Divider(height: 1, indent: 16, endIndent: 16),
+          if (info.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    tr('联系方式'),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  SelectableText(info, style: theme.textTheme.bodyMedium),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class ArtistOverview extends StatefulWidget {
   final Database db;
   final Directory folder;
@@ -150,31 +210,6 @@ class _ArtistOverviewState extends State<ArtistOverview> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (url.isNotEmpty)
-          ListTile(
-            title: Text(
-              url,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.primary,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            trailing: const Icon(Icons.open_in_new, size: 18),
-            onTap: () => openLink(context, url),
-          ),
-        if (contact.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(tr('联系方式'), style: theme.textTheme.bodySmall),
-                const SizedBox(height: 4),
-                SelectableText(contact, style: theme.textTheme.bodyMedium),
-              ],
-            ),
-          ),
         const SizedBox(height: 16),
         OrderCounts(rows, now),
         Container(
@@ -199,6 +234,11 @@ class _ArtistOverviewState extends State<ArtistOverview> {
             ],
           ),
         ),
+        if (url.trim().isNotEmpty || contact.trim().isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+            child: ArtistContactInfo(url: url, contact: contact),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
           child: Row(

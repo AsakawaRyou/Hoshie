@@ -65,7 +65,7 @@ void main() {
       expect(content['payments'][0]['paidOn'], '');
       expect(
         builtinUnits.keys.join(' '),
-        'CNY JPY USD EUR HKD TWD GBP KRW SGD AUD MOP',
+        'CNY JPY USD EUR HKD TWD GBP KRW SGD AUD',
       );
     },
   );

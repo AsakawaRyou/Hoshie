@@ -259,12 +259,14 @@ class _ArtistsPageState extends State<ArtistsPage> {
         .toList();
     return Scaffold(
       appBar: widget.onLayout == null ? AppBar(title: Text(tr('画师管理'))) : null,
-      floatingActionButton: FloatingActionButton(
-        heroTag: 'artist-add',
-        tooltip: tr('添加画师'),
-        onPressed: loading ? null : addArtist,
-        child: const Icon(Icons.add),
-      ),
+      floatingActionButton: widget.onLayout != null
+          ? null
+          : FloatingActionButton(
+              heroTag: 'artist-add',
+              tooltip: tr('添加画师'),
+              onPressed: loading ? null : addArtist,
+              child: const Icon(Icons.add),
+            ),
       body: loading
           ? const Center(child: CircularProgressIndicator())
           : failed
