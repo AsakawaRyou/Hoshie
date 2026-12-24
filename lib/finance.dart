@@ -98,7 +98,6 @@ class _CustomUnitPageState extends State<CustomUnitPage> {
             maxLength: 3,
             decoration: InputDecoration(
               labelText: tr('币种代码'),
-              hintText: 'CAD',
               border: const OutlineInputBorder(),
             ),
             onChanged: (v) => setState(() => code = v.toUpperCase()),

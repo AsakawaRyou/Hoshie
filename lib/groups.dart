@@ -103,11 +103,23 @@ class PendingSummary extends StatelessWidget {
   final List<RowData> orders;
   final bool expanded;
   final VoidCallback toggle;
-  const PendingSummary(this.orders, this.expanded, this.toggle, {super.key});
+  final FxTable? rates;
+  const PendingSummary(
+    this.orders,
+    this.expanded,
+    this.toggle, {
+    super.key,
+    this.rates,
+  });
   @override
   Widget build(BuildContext context) {
     final sums = currencyTotals(orders, pending: true);
+    final estimated = mergePendingRates(sums, unit, rates);
     final codes = orderedCodes(sums.keys);
+    if (estimated) {
+      codes.remove(unit);
+      codes.insert(0, unit);
+    }
     if (codes.isEmpty) {
       codes.add(unit);
     }

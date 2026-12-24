@@ -286,6 +286,33 @@ class ExchangeSetup extends StatefulWidget {
 
 class _ExchangeSetupState extends State<ExchangeSetup> {
   late bool? enabled = widget.initial;
+  bool pendingChoice = homePendingFx;
+  bool savingChoice = false;
+  Future<void> continueSetup() async {
+    if (savingChoice || enabled == null) {
+      return;
+    }
+    final active = enabled!;
+    final interval = hours;
+    final chosen = pendingChoice;
+    if (active && chosen != homePendingFx) {
+      setState(() => savingChoice = true);
+      try {
+        await _vault.write(key: _homeFxKey, value: chosen ? '1' : '0');
+        homePendingFx = chosen;
+      } catch (_) {
+        if (mounted) {
+          setState(() => savingChoice = false);
+          message(context, tr('操作失败'));
+        }
+        return;
+      }
+    }
+    if (mounted) {
+      widget.next(active, interval);
+    }
+  }
+
   int hours = exchangeHours;
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -324,6 +351,31 @@ class _ExchangeSetupState extends State<ExchangeSetup> {
                     onTap: () => setState(() => enabled = v),
                   ),
                 if (enabled == true)
+                  SwitchListTile(
+                    key: const ValueKey('setup-home-pending-fx'),
+                    title: Text(
+                      (const [
+                        '首页待付换算为主币种',
+                        '首頁待付換算為主要幣別',
+                        'Show pending total in main currency',
+                        'ホームの未払額をメイン通貨に換算',
+                      ])[language],
+                    ),
+                    subtitle: Text(
+                      (const [
+                        '仅影响首页顶部合计，缺少汇率的币种单独显示。',
+                        '僅影響首頁頂部合計，缺少匯率的幣別單獨顯示。',
+                        'Only affects the home total. Currencies without a rate are shown separately.',
+                        'ホーム上部の合計にのみ適用します。レートがない通貨は個別に表示します。',
+                      ])[language],
+                    ),
+
+                    value: pendingChoice,
+                    onChanged: savingChoice
+                        ? null
+                        : (v) => setState(() => pendingChoice = v),
+                  ),
+                if (enabled == true)
                   IntervalOptions(hours, (v) => setState(() => hours = v)),
                 Padding(
                   padding: const EdgeInsets.all(16),
@@ -340,9 +392,9 @@ class _ExchangeSetupState extends State<ExchangeSetup> {
             child: SizedBox(
               width: double.infinity,
               child: FilledButton(
-                onPressed: enabled == null
+                onPressed: enabled == null || savingChoice
                     ? null
-                    : () => widget.next(enabled!, hours),
+                    : continueSetup,
                 child: Text(tr('下一步')),
               ),
             ),
@@ -405,6 +457,32 @@ class _ExchangePageState extends State<ExchangePage> {
               }, conflictAlgorithm: ConflictAlgorithm.replace);
               autoExchange = v;
             }),
+          ),
+          SwitchListTile(
+            key: const ValueKey('home-pending-fx'),
+            title: Text(
+              (const [
+                '首页待付换算为主币种',
+                '首頁待付換算為主要幣別',
+                'Show pending total in main currency',
+                'ホームの未払額をメイン通貨に換算',
+              ])[language],
+            ),
+            subtitle: Text(
+              (const [
+                '仅影响首页顶部合计，缺少汇率的币种单独显示。',
+                '僅影響首頁頂部合計，缺少匯率的幣別單獨顯示。',
+                'Only affects the home total. Currencies without a rate are shown separately.',
+                'ホーム上部の合計にのみ適用します。レートがない通貨は個別に表示します。',
+              ])[language],
+            ),
+            value: autoExchange && homePendingFx,
+            onChanged: !autoExchange
+                ? null
+                : (v) => run(() async {
+                    await _vault.write(key: _homeFxKey, value: v ? '1' : '0');
+                    homePendingFx = v;
+                  }),
           ),
           if (autoExchange)
             IntervalOptions(

@@ -37,6 +37,7 @@ part 'artists.dart';
 part 'artist_overview.dart';
 part 'ordering.dart';
 part 'groups.dart';
+part 'pending_fx.dart';
 part 'order_tags.dart';
 part 'currency_order.dart';
 part 'backup.dart';
@@ -61,6 +62,7 @@ Future<void> main() async {
   try {
     final db = await openStore();
     exchange = ExchangeService(db);
+    await _readHomeFxPreference();
     await loadConfig(db);
     final folder = await getApplicationDocumentsDirectory();
     final saved = await db.query(
@@ -680,7 +682,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               const SizedBox(width: 14),
               Expanded(
                 flex: 3,
-                child: PendingSummary(
+                child: HomePendingSummary(
+                  orders,
+                  page == 0,
                   unpaid,
                   showAllCurrencies,
                   () => setState(() => showAllCurrencies = !showAllCurrencies),
