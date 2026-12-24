@@ -16,7 +16,7 @@ Future<void> syncEvents(Map<String, List<OrderEvent>> events) async {
               'text': e.summary,
               'artistEvent': e.artistEvent,
               if (validDay(e.alert)) 'fixed': e.alert,
-              if (e.artistEvent) 'minutes': e.order['alertMinutes'],
+              if (e.customMinutes != null) 'minutes': e.customMinutes,
             },
     ]),
   });

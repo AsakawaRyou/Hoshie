@@ -45,6 +45,7 @@ part 'backup.dart';
 part 'report.dart';
 part 'calendar.dart';
 part 'reminders.dart';
+part 'order_alarm.dart';
 part 'editor.dart';
 part 'finance.dart';
 part 'config.dart';
@@ -655,7 +656,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       children: [
         Text(
           [
-            o['artist'],
+            homeArtistLine(o),
             if (field == 'due') displayOption('stage', o['stage']),
           ].where((v) => v != null && v != '').join(' · '),
         ),
@@ -732,7 +733,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             unpaid,
             (o) => HomePendingTile(
               title: '${o['title']}',
-              artist: o['artist']?.toString() ?? '',
+              artist: homeArtistLine(o),
               currency: '${o['currency']}',
               cents: balance(o),
               onTap: () => details(o),

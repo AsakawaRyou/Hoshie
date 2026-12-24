@@ -116,7 +116,7 @@ Future<void> checkSnapshot(Database db, Snapshot data) async {
   }
   for (final o in data['orders']!) {
     for (final k in ['scheduledAlert', 'dueAlert']) {
-      requireBackup(o[k] == '' || o[k] == 'off' || validDay(o[k]));
+      requireBackup(validOrderAlarm(o[k]));
     }
   }
   final orders = data['orders']!.map((o) => o['id']).toSet();

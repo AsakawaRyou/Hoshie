@@ -6,7 +6,7 @@ class OrderEvent {
   final String date;
   final bool artistEvent;
   OrderEvent(this.order, this.start, this.date, {this.artistEvent = false});
-  String get alert =>
+  String get _storedAlert =>
       (order[artistEvent
               ? 'alert'
               : start
@@ -14,6 +14,10 @@ class OrderEvent {
               : 'dueAlert']
           as String?) ??
       '';
+  String get alert => artistEvent ? _storedAlert : orderAlarmDate(_storedAlert);
+  int? get customMinutes => artistEvent
+      ? (order['alertMinutes'] as int?)
+      : orderAlarmMinutes(_storedAlert);
   String get time => artistEvent && (order['minutes'] as int) >= 0
       ? clockText(order['minutes'] as int)
       : '';
@@ -348,7 +352,10 @@ class OrderCalendar extends StatelessWidget {
                       subtitle: Text(
                         [
                           e.label,
-                          e.order['artist'],
+                          if (e.artistEvent)
+                            e.order['artist']
+                          else
+                            homeArtistLine(e.order),
                           if (e.time.isNotEmpty) e.time,
                         ].where((s) => s != null && s != '').join(' · '),
                       ),

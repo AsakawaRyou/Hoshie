@@ -610,21 +610,20 @@ class _EditorState extends State<Editor> {
   );
   Widget alertField(String key) {
     final field = key + 'Alert';
-    return AlertDateField(
-      data[key] as String,
-      data[field] as String,
-      (v) => setState(() => data[field] = v),
+    return OrderAlarmField(
+      key: ValueKey(field),
+      day: data[key] as String,
+      value: data[field] as String,
+      change: (v) => setState(() => data[field] = v),
       title: tr(key == 'scheduled' ? '排单提醒' : '交稿提醒'),
     );
   }
 
   void setDate(String key, String value) {
     data[key] = value;
-    if ((key == 'due' || key == 'scheduled') &&
-        validDay(data[key + 'Alert']) &&
-        (value.isEmpty ||
-            (data[key + 'Alert'] as String).compareTo(value) > 0)) {
-      data[key + 'Alert'] = '';
+    if (key == 'due' || key == 'scheduled') {
+      final k = key + 'Alert';
+      data[k] = adjustOrderAlarm(data[k] as String? ?? '', value);
     }
   }
 
