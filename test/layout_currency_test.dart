@@ -15,8 +15,6 @@ class _UnitsDb extends Fake implements Database {
         if (table == 'currency_order') {'code': 'MOP', 'rank': 0},
         if (table == source && source == 'currencies')
           {'code': 'MOP', 'name': 'Custom MOP'},
-        if (table == source && source == 'prefs') {'unit': 'MOP'},
-        if (table == source && source == 'orders') {'id': 1},
       ]);
     }
     return super.noSuchMethod(c);
@@ -24,28 +22,21 @@ class _UnitsDb extends Fake implements Database {
 }
 
 void main() {
-  test(
-    'Default units exclude MOP but existing MOP references survive',
-    () async {
-      final old = Map<String, String>.of(units);
-      final sorted = hasUnitOrder;
-      addTearDown(() {
-        units
-          ..clear()
-          ..addAll(old);
-        hasUnitOrder = sorted;
-      });
-      expect(builtinUnits.containsKey('MOP'), isFalse);
-      await loadUnits(_UnitsDb('none'));
-      expect(units.containsKey('MOP'), isFalse);
-      for (final table in ['prefs', 'orders']) {
-        await loadUnits(_UnitsDb(table));
-        expect(units.keys.first, 'MOP');
-      }
-      await loadUnits(_UnitsDb('currencies'));
-      expect(units['MOP'], 'Custom MOP');
-    },
-  );
+  test('MOP is available only as a custom currency', () async {
+    final old = Map<String, String>.of(units);
+    final sorted = hasUnitOrder;
+    addTearDown(() {
+      units
+        ..clear()
+        ..addAll(old);
+      hasUnitOrder = sorted;
+    });
+    expect(builtinUnits.containsKey('MOP'), isFalse);
+    await loadUnits(_UnitsDb('none'));
+    expect(units.containsKey('MOP'), isFalse);
+    await loadUnits(_UnitsDb('currencies'));
+    expect(units['MOP'], 'Custom MOP');
+  });
   testWidgets('Bottom notification lifts the add button until dismissed', (
     tester,
   ) async {

@@ -1,7 +1,17 @@
 import 'package:sqflite/sqflite.dart';
 
 // Times are ordered, oldest first. A slot must satisfy BOTH sliding windows.
-int cloudWaitMs(List<int> starts, int now) {
+int cloudWaitMs(
+  List<int> starts,
+  int now, {
+  CloudRate rate = const CloudRate(),
+}) {
+  if (!rate.valid) {
+    throw ArgumentError('Invalid cloud rate');
+  }
+  if (!rate.enabled) {
+    return 0;
+  }
   var wait = 0;
   void window(int count, int span) {
     if (starts.length < count) {
@@ -13,8 +23,8 @@ int cloudWaitMs(List<int> starts, int now) {
     }
   }
 
-  window(10, 1000);
-  window(90, 10000);
+  window(rate.one, 1000);
+  window(rate.ten, 10000);
   return wait;
 }
 
@@ -34,20 +44,67 @@ Future<Database> _openBudget() async {
       await db.execute(
         'CREATE TABLE IF NOT EXISTS starts (ms INTEGER NOT NULL)',
       );
+      await db.execute(
+        'CREATE TABLE IF NOT EXISTS sync_rate (id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), short_limit INTEGER NOT NULL CHECK(short_limit BETWEEN 1 AND 30), long_limit INTEGER NOT NULL CHECK(long_limit BETWEEN 1 AND 250))',
+      );
     },
   );
 }
 
-Future<void> reserveCloudRequest() async {
-  final Database db;
+class CloudRate {
+  final bool enabled;
+  final int one, ten;
+  const CloudRate({this.enabled = true, this.one = 10, this.ten = 90});
+  bool get valid => one >= 1 && one <= 30 && ten >= 1 && ten <= 250;
+  static CloudRate fromRow(Map<String, Object?>? row) {
+    if (row == null) {
+      return const CloudRate();
+    }
+    final flag = row['enabled'], a = row['short_limit'], b = row['long_limit'];
+    if (flag is! int || (flag != 0 && flag != 1) || a is! int || b is! int) {
+      return const CloudRate();
+    }
+    final value = CloudRate(enabled: flag == 1, one: a, ten: b);
+    return value.valid ? value : const CloudRate();
+  }
+}
+
+Future<Database> _budgetDb() async {
   try {
-    db = await (_opening ??= _openBudget());
+    return await (_opening ??= _openBudget());
   } catch (_) {
     _opening = null;
     rethrow;
   }
+}
+
+Future<CloudRate> _readRate(DatabaseExecutor db) async {
+  final rows = await db.query('sync_rate', where: 'id=1', limit: 1);
+  return CloudRate.fromRow(rows.isEmpty ? null : rows.single);
+}
+
+Future<CloudRate> loadCloudRate() async => _readRate(await _budgetDb());
+Future<void> saveCloudRate(CloudRate rate) async {
+  if (!rate.valid) {
+    throw ArgumentError('Invalid cloud rate');
+  }
+  final db = await _budgetDb();
+  await db.insert('sync_rate', {
+    'id': 1,
+    'enabled': rate.enabled ? 1 : 0,
+    'short_limit': rate.one,
+    'long_limit': rate.ten,
+  }, conflictAlgorithm: ConflictAlgorithm.replace);
+}
+
+Future<void> reserveCloudRequest() async {
+  final db = await _budgetDb();
   while (true) {
     final delay = await db.transaction<int>((txn) async {
+      final rate = await _readRate(txn);
+      if (!rate.enabled) {
+        return 0;
+      }
       final now = DateTime.now().millisecondsSinceEpoch;
       final rows = await txn.rawQuery('SELECT ms FROM starts ORDER BY ms');
       final times = rows.map((row) => row['ms'] as int).toList();
@@ -56,7 +113,7 @@ Future<void> reserveCloudRequest() async {
         await txn.rawUpdate('UPDATE starts SET ms=ms-?', [times.last - now]);
         return 1;
       }
-      final wait = cloudWaitMs(times, now);
+      final wait = cloudWaitMs(times, now, rate: rate);
       if (wait > 0) {
         return wait;
       }
@@ -68,6 +125,8 @@ Future<void> reserveCloudRequest() async {
       return;
     }
     // Never hold a database transaction while waiting.
-    await Future<void>.delayed(Duration(milliseconds: delay + 5));
+    await Future<void>.delayed(
+      Duration(milliseconds: delay > 500 ? 500 : delay + 5),
+    );
   }
 }

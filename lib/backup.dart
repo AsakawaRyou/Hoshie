@@ -139,8 +139,6 @@ Future<void> checkSnapshot(Database db, Snapshot data) async {
           (row['name'] as String).trim().isNotEmpty,
     );
   }
-  // Older backups may reference the former built-in without a custom currency row.
-  codes.add('MOP');
   final listed = <String>{};
   final ranks = <int>{};
   for (final entry in data['currency_order']!) {

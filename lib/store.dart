@@ -301,26 +301,6 @@ Future<void> loadUnits(Database db) async {
     ...builtinUnits,
     for (final row in custom) (row['code'] as String): row['name'] as String,
   };
-  // Keep legacy MOP orders and base currency selectable without modifying sync data.
-  if (!all.containsKey('MOP')) {
-    final mainMop = await db.query(
-      'prefs',
-      columns: ['unit'],
-      where: 'unit = ?',
-      whereArgs: ['MOP'],
-      limit: 1,
-    );
-    if (mainMop.isNotEmpty ||
-        (await db.query(
-          'orders',
-          columns: ['id'],
-          where: 'currency = ? OR base = ?',
-          whereArgs: ['MOP', 'MOP'],
-          limit: 1,
-        )).isNotEmpty) {
-      all['MOP'] = 'MOP';
-    }
-  }
   hasUnitOrder = saved.isNotEmpty;
   units.clear();
   for (final row in saved) {

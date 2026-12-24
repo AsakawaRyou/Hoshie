@@ -723,6 +723,19 @@ class _CloudPageState extends State<CloudPage> {
                     }, (v) => act('interval', minutes: v)),
                   const SizedBox(height: 10),
                   Text(_c('hint'), style: style),
+                  const SizedBox(height: 8),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(_rateText('advanced')),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: busy
+                        ? null
+                        : () => Navigator.of(context).push<void>(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const _AdvancedSyncPage(),
+                            ),
+                          ),
+                  ),
                   const SizedBox(height: 20),
                   if (notice.isNotEmpty || runner.status.isNotEmpty)
                     Padding(

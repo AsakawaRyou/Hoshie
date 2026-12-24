@@ -8,6 +8,7 @@ import 'package:workmanager/workmanager.dart'
     show Workmanager, Constraints, NetworkType;
 
 import 'cloud_transport.dart';
+import 'cloud_limits.dart';
 
 import 'dart:typed_data' show Uint8List;
 import 'dart:ui' as ui;
@@ -29,6 +30,7 @@ part 'updates.dart';
 part 'cloud_refresh.dart';
 part 'cloud_engine.dart';
 part 'cloud_ui.dart';
+part 'cloud_advanced.dart';
 part 'cloud_edit.dart';
 part 'draft_guard.dart';
 part 'artists.dart';
