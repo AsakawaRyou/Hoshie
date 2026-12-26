@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hoshie/cloud_transport.dart';
-import 'package:hoshie/main.dart' show CloudIntro, CloudPage;
+import 'package:hoshie/main.dart'
+    show CloudIntro, CloudPage, Details, cloudRunner;
 import 'package:hoshie/strings.dart' show language;
 import 'package:sqflite/sqflite.dart';
 
@@ -10,6 +11,46 @@ import 'dart:io';
 class NoDatabase extends Fake implements Database {}
 
 void main() {
+  testWidgets('约稿详情允许上传，禁止拉取，自动同步失败只提示一次', (tester) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    addTearDown(cloudRunner.clearNotices);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Details(NoDatabase(), Directory.systemTemp, [], {
+          'id': 9,
+          'title': 'A',
+          'artist': 'B',
+          'stage': '草稿',
+          'price': 100,
+          'currency': 'CNY',
+          'base': 'CNY',
+          'paid': 0,
+          'actual': 0,
+          'license': '未设置',
+          'platform': '',
+          'note': '',
+          'due': '',
+          'orderedOn': '',
+          'scheduled': '',
+        }),
+      ),
+    );
+    expect(cloudRunner.uploadSurface, isNotNull);
+    expect(cloudRunner.activeSurface, isNull);
+    for (final code in ['HTTP 401', 'HTTP 429', 'conflict']) {
+      cloudRunner.showAutoIssue(code);
+      cloudRunner.showAutoIssue(code);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining(code == 'conflict' ? '冲突' : code),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.byType(SnackBar), findsNothing);
+    }
+  });
+
   testWidgets(
     'Only the WebDAV app password and both S3 keys request password input',
     (tester) async {
@@ -32,11 +73,12 @@ void main() {
       }
 
       verify('WebDAV', 'url', false);
+      verify('WebDAV', 'directory', false);
       verify('WebDAV', 'user', false);
       verify('WebDAV', 'secret', true);
       await tester.tap(find.widgetWithText(ChoiceChip, 'S3'));
       await tester.pumpAndSettle();
-      for (final k in ['url', 'region', 'bucket']) {
+      for (final k in ['url', 'region', 'bucket', 'directory']) {
         verify('S3', k, false);
       }
       for (final k in ['user', 'secret']) {

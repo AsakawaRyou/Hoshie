@@ -33,7 +33,7 @@ class _Remote implements CloudStorage {
 
 void main() {
   test('new format and previous index reader', () {
-    expect(cloudIndexFormat, 'Hoshie');
+    expect(cloudIndexFormat, 'Hoshie2');
     expect(acceptsIndexFormat('HoshiePre1'), isTrue);
     expect(acceptsIndexFormat('Hoshie'), isTrue);
     expect(acceptsIndexFormat('HoshieStatistics'), isFalse);

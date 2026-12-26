@@ -34,13 +34,44 @@ void requireBackup(bool valid) {
   }
 }
 
-Future<Snapshot> snapshot(Database db) => db.transaction((t) async {
-  final data = <String, List<RowData>>{};
-  for (final table in backupTables) {
-    data[table] = await t.query(table);
-  }
-  return data;
-});
+CloudMap backupIdentities(Snapshot data, Object? raw) {
+  requireBackup(raw is Map);
+  final ids = _strings(raw);
+  final expected = {
+    'profile_1',
+    'preferences_1',
+    for (final table in _parents)
+      for (final row in data[table]!) '${table}_${row['id']}',
+  };
+  requireBackup(
+    ids.length == expected.length &&
+        expected.every(ids.containsKey) &&
+        ids.values.every(_identity.hasMatch) &&
+        ids.values.toSet().length == ids.length,
+  );
+  return ids;
+}
+
+Future<Snapshot> snapshot(Database db, {CloudMap? identities}) =>
+    db.transaction((t) async {
+      final data = <String, List<RowData>>{};
+      for (final table in backupTables) {
+        data[table] = await t.query(table);
+      }
+      if (identities != null) {
+        final refs = await t.query(
+          'local_changes',
+          columns: ['entity', 'localId', 'uid'],
+          where: 'localId IS NOT NULL',
+        );
+        identities.addAll(
+          backupIdentities(data, {
+            for (final r in refs) '${r['entity']}_${r['localId']}': r['uid'],
+          }),
+        );
+      }
+      return data;
+    });
 
 Set<String> referenced(Snapshot data) {
   final result = <String>{};
@@ -283,6 +314,7 @@ Future<void> replaceSnapshot(
   Snapshot data, {
   Future<void> Function(Transaction)? beforeCloud,
   Future<void> Function(Transaction)? afterCloud,
+  CloudMap? identities,
 }) async {
   final previous = referenced(await snapshot(db));
   final added = <File>[];
@@ -316,6 +348,21 @@ Future<void> replaceSnapshot(
       for (final table in backupTables) {
         for (final row in data[table]!) {
           await t.insert(table, row);
+        }
+      }
+      if (identities != null) {
+        for (final e in identities.entries) {
+          final i = e.key.lastIndexOf('_');
+          final changed = await t.update(
+            'local_changes',
+            {'uid': e.value},
+            where: 'entity=? AND localId=?',
+            whereArgs: [
+              e.key.substring(0, i),
+              int.parse(e.key.substring(i + 1)),
+            ],
+          );
+          requireBackup(changed == 1);
         }
       }
       requireBackup((await t.rawQuery('PRAGMA foreign_key_check')).isEmpty);
@@ -364,12 +411,14 @@ class _BackupPageState extends State<BackupPage> {
       final json = File('${temp.path}/hoshie.json');
       final args = <String, Object?>{'work': temp.path, 'folder': folder.path};
       if (!restore) {
-        final data = await snapshot(db);
+        final identities = <String, String>{};
+        final data = await snapshot(db, identities: identities);
         await checkSnapshot(db, data);
         final files = referenced(data);
         final payload = {
           'format': 'Hoshie',
-          'version': 10,
+          'version': 11,
+          'uuids': identities,
           'platformPalette': 2,
           'time': DateTime.now().toUtc().toIso8601String(),
           'tables': data,
@@ -395,7 +444,7 @@ class _BackupPageState extends State<BackupPage> {
             jsonDecode(await json.readAsString()) as Map<String, dynamic>;
         requireBackup(
           payload['format'] == 'Hoshie' &&
-              [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].contains(payload['version']),
+              [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].contains(payload['version']),
         );
         final time = DateTime.parse(payload['time'] as String).toLocal();
         final content = payload['tables'] as Map<String, dynamic>;
@@ -429,7 +478,7 @@ class _BackupPageState extends State<BackupPage> {
             r['dueAlert'] = '';
           }
         }
-        if (payload['version'] != 10) {
+        if ((payload['version'] as int) < 10) {
           upgradeExchangeBackup(content);
         }
         final data = <String, List<RowData>>{
@@ -440,6 +489,9 @@ class _BackupPageState extends State<BackupPage> {
             ],
         };
         await checkSnapshot(db, data);
+        final identities = payload['version'] == 11
+            ? backupIdentities(data, payload['uuids'])
+            : null;
         if (payload['platformPalette'] == null) {
           for (final row in data['options']!) {
             final tint = updatedPlatformTint(row);
@@ -485,7 +537,7 @@ class _BackupPageState extends State<BackupPage> {
         if (accepted != true || !mounted) {
           return;
         }
-        await replaceSnapshot(db, folder, temp, data);
+        await replaceSnapshot(db, folder, temp, data, identities: identities);
         await loadConfig(db);
         final settings = {
           for (final r in data['settings']!) r['key']: r['value'] as int,

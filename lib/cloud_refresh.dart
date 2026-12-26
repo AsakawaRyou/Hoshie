@@ -1,8 +1,8 @@
 part of 'main.dart';
 
-const cloudIndexFormat = 'Hoshie';
+const cloudIndexFormat = 'Hoshie2';
 bool acceptsIndexFormat(Object? value) =>
-    value == cloudIndexFormat || value == 'HoshiePre1';
+    value == cloudIndexFormat || value == 'Hoshie' || value == 'HoshiePre1';
 
 Future<bool> confirmIndexRebuild(BuildContext context) async {
   if (!context.mounted || ModalRoute.of(context)?.isCurrent != true) {
@@ -85,6 +85,7 @@ class CloudPull extends StatelessWidget {
 // Only explicitly registered, currently visible routes may accept a pull.
 mixin CloudSyncSurface<T extends StatefulWidget> on State<T> {
   bool get allowsCloudPull => true;
+  bool get allowsCloudUpload => allowsCloudPull;
   void onCloudReload() {}
 
   @override

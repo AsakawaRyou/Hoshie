@@ -2,6 +2,30 @@ part of 'main.dart';
 
 String _c(String k) {
   const labels = {
+    'directory': [
+      '同步目录（可选，如 Backup/Hoshie）',
+      '同步目錄（選填，如 Backup/Hoshie）',
+      'Sync folder (optional, e.g. Backup/Hoshie)',
+      '同期先（任意、例 Backup/Hoshie）',
+    ],
+    'directoryInvalid': [
+      '请输入相对目录，用 / 分隔，不要包含 .. 或网址',
+      '請輸入相對目錄，以 / 分隔，不要包含 .. 或網址',
+      'Use a relative folder path separated by / without .. or a URL.',
+      '/ 区切りの相対パスを入力してください。.. や URL は使えません。',
+    ],
+    'HTTP 401': [
+      '云同步认证失败（HTTP 401），请检查账号和凭据',
+      '雲端同步驗證失敗（HTTP 401），請檢查帳號和憑證',
+      'Cloud sync authentication failed (HTTP 401). Check your credentials.',
+      'クラウド同期の認証に失敗しました（HTTP 401）。認証情報を確認してください。',
+    ],
+    'HTTP 429': [
+      '云同步请求过于频繁（HTTP 429），请稍后重试',
+      '雲端同步請求過於頻繁（HTTP 429），請稍後再試',
+      'Too many cloud sync requests (HTTP 429). Try again later.',
+      'クラウド同期のリクエストが多すぎます（HTTP 429）。しばらくしてから再試行してください。',
+    ],
     'davFolder409': [
       '无法创建 hoshie-app-data（HTTP 409）。请检查 WebDAV 地址对应的上级目录是否存在，并确认有创建文件夹的权限。',
       '無法建立 hoshie-app-data（HTTP 409）。請檢查 WebDAV 上層目錄是否存在，並確認有建立資料夾的權限。',
@@ -107,6 +131,12 @@ String _c(String k) {
       '保留本機與雲端檔案，移除此裝置的連線憑證。',
       'Keep local and remote files and remove credentials on this device.',
       '端末とクラウドのデータを残し、この端末の認証情報を削除します。',
+    ],
+    'deferredPull': [
+      '云端有变更，返回主页后继续同步',
+      '雲端有變更，返回首頁後繼續同步',
+      'Cloud changes detected. Return home to finish syncing.',
+      'クラウドに変更があります。ホームに戻ると同期を再開します。',
     ],
     'review': [
       '请手动同步并核对云端数据',
@@ -354,9 +384,11 @@ class CloudPage extends StatefulWidget {
   State<CloudPage> createState() => _CloudPageState();
 }
 
-class _CloudPageState extends State<CloudPage> with CloudSyncSurface<CloudPage> {
+class _CloudPageState extends State<CloudPage>
+    with CloudSyncSurface<CloudPage> {
   @override
-  bool get allowsCloudPull => !widget.onboarding && !working && runner.config != null;
+  bool get allowsCloudPull =>
+      !widget.onboarding && !working && runner.config != null;
 
   @override
   void onCloudReload() => setState(() => notice = '');
@@ -369,6 +401,7 @@ class _CloudPageState extends State<CloudPage> with CloudSyncSurface<CloudPage> 
     'secret': '',
     'region': '',
     'bucket': '',
+    'directory': '',
     'minutes': '30',
   };
   bool working = false;
@@ -490,10 +523,12 @@ class _CloudPageState extends State<CloudPage> with CloudSyncSurface<CloudPage> 
         }
         await _vault.delete(key: _slot);
         runner.config = null;
+        runner.clearNotices();
         runner.last = null;
         runner.status = '';
         runner.paused = false;
         draft['region'] = '';
+        draft['directory'] = '';
         draft['secret'] = '';
         draft['user'] = '';
         draft.remove('writeMode');
@@ -677,6 +712,7 @@ class _CloudPageState extends State<CloudPage> with CloudSyncSurface<CloudPage> 
                                 draft['user'] = '';
                                 draft['secret'] = '';
                                 draft['url'] = '';
+                                draft['directory'] = '';
                                 draft.remove('writeMode');
                               }
                               draft['kind'] = name;
@@ -691,6 +727,7 @@ class _CloudPageState extends State<CloudPage> with CloudSyncSurface<CloudPage> 
                       field('bucket', 'Bucket'),
                       field('region', 'Region'),
                     ],
+                    field('directory', _c('directory')),
                     field('user', s3 ? 'Access Key ID' : _c('user')),
                     field('secret', s3 ? 'Secret Access Key' : _c('password')),
                     modePicker(cfg, style),

@@ -978,7 +978,12 @@ class Details extends StatefulWidget {
   State<Details> createState() => _DetailsState();
 }
 
-class _DetailsState extends State<Details> {
+class _DetailsState extends State<Details> with CloudSyncSurface<Details> {
+  @override
+  bool get allowsCloudPull => false;
+  @override
+  bool get allowsCloudUpload => true;
+
   late RowData item = widget.item;
   late List<RowData> people = widget.people;
   Database get db => widget.db;
@@ -1017,11 +1022,12 @@ class _DetailsState extends State<Details> {
     }
     busy = true;
     try {
-      await Navigator.push<Object?>(
+      final saved = await Navigator.push<Object?>(
         context,
         MaterialPageRoute<Object?>(builder: (_) => page),
       );
       if (mounted) {
+        if (saved == true) cloudRunner.requestUpload();
         await refresh();
       }
     } catch (_) {

@@ -39,6 +39,9 @@ String _editCloudLabel(String key) {
 CloudMap editedCloudConfig(CloudMap original, CloudMap fields) {
   final s3 = original['kind'] == 'S3';
   final candidate = Map<String, String>.of(original);
+  if (fields.containsKey('directory')) {
+    candidate['directory'] = cloudDirectory(fields['directory']).join('/');
+  }
   for (final k in [
     'url',
     if (s3) ...['bucket', 'region'],
@@ -85,6 +88,11 @@ String? editedCloudDataset(CloudFile? head) {
       !index.values.every((x) => x is String && _digestName.hasMatch(x))) {
     throw const CloudIssue('invalid');
   }
+  try {
+    CloudObjects.read(doc);
+  } catch (_) {
+    throw const CloudIssue('invalid');
+  }
   return doc['dataset'] as String;
 }
 
@@ -100,6 +108,7 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
   bool get s3 => widget.original['kind'] == 'S3';
   late final CloudMap fields = {
     'url': widget.original['url'] ?? '',
+    'directory': widget.original['directory'] ?? '',
     if (s3) 'region': widget.original['region'] ?? '',
     if (s3) 'bucket': widget.original['bucket'] ?? '',
     'user': s3 ? '' : widget.original['user'] ?? '',
@@ -221,6 +230,7 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
               const SizedBox(height: 20),
               field('url', s3 ? 'Endpoint (HTTPS)' : _c('url')),
               if (s3) ...[field('bucket', 'Bucket'), field('region', 'Region')],
+              field('directory', _c('directory')),
               field('user', s3 ? 'Access Key ID' : _c('user')),
               field('secret', s3 ? 'Secret Access Key' : _c('password')),
               if (notice.isNotEmpty)

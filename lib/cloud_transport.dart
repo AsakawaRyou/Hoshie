@@ -25,6 +25,24 @@ class CloudIssue implements Exception {
   const CloudIssue(this.code);
 }
 
+List<String> cloudDirectory(String? value) {
+  final parts = (value ?? '')
+      .trim()
+      .split('/')
+      .where((s) => s.isNotEmpty)
+      .toList();
+  if (parts.any(
+    (s) =>
+        s == '.' ||
+        s == '..' ||
+        s.trim().isEmpty ||
+        RegExp(r'[\\%?#:\x00-\x1f\x7f]').hasMatch(s),
+  )) {
+    throw const CloudIssue('directoryInvalid');
+  }
+  return parts;
+}
+
 Uri cloudRoot(CloudMap config) {
   final u = Uri.tryParse(config['url']!.trim());
   if (u == null ||
@@ -48,6 +66,7 @@ Uri cloudRoot(CloudMap config) {
     pathSegments: [
       ...u.pathSegments.where((s) => s.isNotEmpty),
       if (s3) config['bucket']!,
+      ...cloudDirectory(config['directory']),
       'hoshie-app-data',
       '',
     ],
@@ -64,7 +83,11 @@ abstract interface class CloudStorage {
   });
 }
 
-class RemoteFiles implements CloudStorage {
+abstract interface class ReclaimableStorage implements CloudStorage {
+  Future<void> deleteObject(String id);
+}
+
+class RemoteFiles implements ReclaimableStorage {
   final CloudMap config;
   late final Uri root = cloudRoot(config);
   final HttpClient _client = HttpClient()
@@ -96,8 +119,16 @@ class RemoteFiles implements CloudStorage {
     final headers =
         'host:${r.uri.authority}\nx-amz-content-sha256:$payload\nx-amz-date:$now\n';
     const names = 'host;x-amz-content-sha256;x-amz-date';
-    final canonical =
-        '${r.method}\n${r.uri.path}\n\n$headers\n$names\n$payload';
+    // S3 signs only unreserved path characters literally.
+    final path = r.uri.pathSegments
+        .map(
+          (segment) => Uri.encodeComponent(segment).replaceAllMapped(
+            RegExp(r"[!'()*]"),
+            (m) => '%${m[0]!.codeUnitAt(0).toRadixString(16).toUpperCase()}',
+          ),
+        )
+        .join('/');
+    final canonical = '${r.method}\n/$path\n\n$headers\n$names\n$payload';
     final value =
         'AWS4-HMAC-SHA256\n$now\n$scope\n${cloudHash(utf8.encode(canonical))}';
     List<int> key = utf8.encode('AWS4$secret');
@@ -162,7 +193,7 @@ class RemoteFiles implements CloudStorage {
       bytes.addAll(part);
     }
     final n = res.statusCode;
-    if (n == 404 && method == 'GET') {
+    if (n == 404 && (method == 'GET' || method == 'DELETE')) {
       return null;
     }
     if (n == 405 && method == 'MKCOL') {
@@ -179,6 +210,14 @@ class RemoteFiles implements CloudStorage {
 
   @override
   Future<CloudFile?> read(String key) => _send('GET', key);
+  @override
+  Future<void> deleteObject(String id) async {
+    if (!RegExp(r'^[0-9a-f]{32}([0-9a-f]{32})?$').hasMatch(id)) {
+      throw const CloudIssue('invalid');
+    }
+    await _send('DELETE', 'obj-$id');
+  }
+
   @override
   Future<void> put(
     String key,
@@ -206,7 +245,12 @@ class RemoteFiles implements CloudStorage {
 
   Future<void> probe() async {
     if (!s3) {
-      await _send('MKCOL', '');
+      // Only create explicitly configured subfolders below the existing URL.
+      final depth = cloudDirectory(config['directory']).length;
+      for (var i = depth; i > 0; i--) {
+        await _send('MKCOL', '../' * i);
+      }
+      await ensureRebuildFolder();
     }
     final key = 'test-${cloudNonce()}';
     final compatible = usesCompatibility(config);
@@ -294,12 +338,13 @@ Future<void> putCloudObject(
   CloudStorage remote,
   String hash,
   List<int> data,
-  bool compatible,
-) async {
+  bool compatible, {
+  String? objectId,
+}) async {
   if (cloudHash(data) != hash) {
     throw const CloudIssue('invalid');
   }
-  final key = 'obj-$hash';
+  final key = 'obj-${objectId ?? hash}';
   if (compatible) {
     final found = await remote.read(key);
     if (found != null) {
@@ -369,10 +414,16 @@ CloudMap mergeIndex(CloudMap base, CloudMap local, CloudMap remote) {
 bool _temporaryIndexError(Object error) {
   if (error is CloudIssue) {
     return const {
-      'HTTP 408', 'HTTP 429', 'HTTP 500', 'HTTP 502', 'HTTP 503', 'HTTP 504',
+      'HTTP 408',
+      'HTTP 429',
+      'HTTP 500',
+      'HTTP 502',
+      'HTTP 503',
+      'HTTP 504',
     }.contains(error.code);
   }
-  return error is TimeoutException || error is SocketException ||
+  return error is TimeoutException ||
+      error is SocketException ||
       error is HttpException;
 }
 

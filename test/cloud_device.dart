@@ -3,14 +3,20 @@
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
-import 'package:hoshie/main.dart' show runCloud, CloudChoice;
+import 'package:hoshie/main.dart'
+    show runCloud, CloudChoice, snapshot, replaceSnapshot;
 import 'package:hoshie/cloud_transport.dart';
 import 'package:hoshie/store.dart';
 
-class MemoryRemote implements CloudStorage {
+class MemoryRemote implements ReclaimableStorage {
   final objects = <String, CloudFile>{};
   int writes = 0;
   bool stale = false;
+  @override
+  Future<void> deleteObject(String id) async {
+    objects.remove('obj-$id');
+  }
+
   @override
   Future<CloudFile?> read(String key) async => objects[key];
   @override
@@ -41,12 +47,17 @@ Future<void> exercise() async {
   );
   final databases = <Database>[];
   final remote = MemoryRemote();
-  Future<bool> run(int i, {String? direction, String? approved}) => runCloud(
+  Future<bool> run(
+    int i, {
+    String? direction,
+    String? approved,
+    bool allowPull = true,
+  }) => runCloud(
     databases[i],
     folder,
     {'pair': 'test-$i'},
     remote,
-    canApply: () => true,
+    canApply: () => allowPull,
     direction: direction,
     approved: approved,
   );
@@ -88,6 +99,18 @@ Future<void> exercise() async {
     final count = remote.writes;
     await run(0);
     check(remote.writes == count, 'unchanged rows were re-uploaded');
+    final ids = <String, String>{};
+    final data = await snapshot(a, identities: ids);
+    await replaceSnapshot(a, folder, folder, data, identities: ids);
+    final restored = <String, String>{};
+    await snapshot(a, identities: restored);
+    check(
+      ids.length == restored.length &&
+          ids.entries.every((e) => restored[e.key] == e.value),
+      'lost backup IDs',
+    );
+    await run(0);
+    check(remote.writes == count, 'identical restore changed remote objects');
     try {
       await run(1);
       throw StateError('initial overwrite without confirmation');
@@ -102,8 +125,20 @@ Future<void> exercise() async {
     );
     await b.update('characters', {'name': 'B'});
     await a.update('artists', {'contact': 'A1'});
-    await run(0);
-    check(remote.writes == count + 2, 'expected one changed object and index');
+    await run(0, allowPull: false);
+    check(remote.writes == count + 3, 'expected upload, index and cleanup');
+    check(remote.objects.length == count, 'retired object left behind');
+    try {
+      await run(1, allowPull: false);
+      throw StateError('detail screen allowed a pull');
+    } on CloudIssue catch (e) {
+      check(e.code == 'review', 'expected deferred merge');
+    }
+    check(remote.writes == count + 3, 'deferred merge changed cloud');
+    check(
+      (await b.query('characters')).single['name'] == 'B',
+      'lost local edit',
+    );
     await run(1);
     await run(0);
     check((await a.query('characters')).single['name'] == 'B', 'merge failed');
@@ -114,6 +149,7 @@ Future<void> exercise() async {
     await a.update('orders', {'note': 'a'});
     await b.update('orders', {'note': 'b'});
     remote.stale = true;
+    final beforeRace = remote.objects.length;
     try {
       await run(0);
       throw StateError('lost conditional write');
@@ -121,6 +157,7 @@ Future<void> exercise() async {
       check(e.code == 'race', 'unexpected failure');
     }
     remote.stale = false;
+    check(remote.objects.length == beforeRace, 'failed upload left objects');
     await run(0);
     try {
       await run(1);

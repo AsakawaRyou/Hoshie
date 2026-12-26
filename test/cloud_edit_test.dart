@@ -17,6 +17,36 @@ void main() {
     'writeMode': 'compatible',
   };
   final s3 = {...dav, 'kind': 'S3', 'bucket': 'demo', 'region': 'auto'};
+  test('optional nested folder follows URL and bucket and can be cleared', () {
+    for (final base in [dav, s3]) {
+      final edited = editedCloudConfig(base, {'directory': ' /我的 备份//作品/ '});
+      expect(edited['directory'], '我的 备份/作品');
+      expect(cloudRoot(edited).pathSegments, [
+        'dav',
+        if (base['kind'] == 'S3') 'demo',
+        '我的 备份',
+        '作品',
+        'hoshie-app-data',
+        '',
+      ]);
+      expect(
+        cloudRoot(editedCloudConfig(edited, {'directory': ' '})),
+        cloudRoot(base),
+      );
+      for (final input in [
+        '../x',
+        'a/./b',
+        '%2e%2e/a',
+        r'a\b',
+        'https://bad.test',
+      ]) {
+        expect(
+          () => editedCloudConfig(base, {'directory': input}),
+          throwsA(isA<CloudIssue>()),
+        );
+      }
+    }
+  });
   test(
     'WebDAV password rotation retains pairing and does not mutate old config',
     () {
@@ -95,6 +125,9 @@ void main() {
     final head = {
       'format': cloudIndexFormat,
       'dataset': id,
+      'objects': {digest: id},
+      'retired': <String>[],
+      'media': <String>[],
       'index': {
         for (final k in ['prefs', 'profile', 'currency_order', 'currencies'])
           k: digest,
@@ -103,6 +136,10 @@ void main() {
     expect(editedCloudDataset(file(head)), id);
     for (final data in [
       {...head, 'index': {}},
+      {
+        ...head,
+        'retired': [id],
+      },
       {...head, 'format': 'unknown'},
       {...head, 'dataset': 'bad'},
     ]) {

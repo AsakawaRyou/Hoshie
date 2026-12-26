@@ -101,8 +101,8 @@ Iterable<String> localStoreMigration() sync* {
   }
 }
 
-// A ZIP has no cross-device identities. Treat restoration as a new local
-// dataset requiring reconciliation, never as a batch of remote deletions.
+// Always invalidate the old sync baseline. ZIP v11 restores active UIDs
+// after insertion, while older backups keep the newly generated IDs.
 Iterable<String> datasetStatements(bool restored) sync* {
   if (restored) {
     yield 'DELETE FROM local_changes';

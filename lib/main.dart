@@ -29,6 +29,7 @@ part 'profile.dart';
 part 'updates.dart';
 part 'cloud_refresh.dart';
 part 'cloud_engine.dart';
+part 'cloud_objects.dart';
 part 'cloud_ui.dart';
 part 'cloud_advanced.dart';
 part 'cloud_edit.dart';

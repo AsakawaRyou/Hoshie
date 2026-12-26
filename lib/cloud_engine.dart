@@ -19,6 +19,7 @@ const _single = ['prefs', 'profile', 'currency_order', 'currencies'];
 const _vault = FlutterSecureStorage();
 const _slot = 'hoshie.pre.cloud';
 const _task = 'hoshie.cloud.periodic';
+const _workerNotice = 'hoshie.cloud.workerNotice';
 const _indexName = 'head.json';
 final _digestName = RegExp(r'^[0-9a-f]{64}$');
 final _identity = RegExp(r'^[0-9a-f]{32}$');
@@ -62,15 +63,8 @@ class CloudPack {
 RowData _ordered(RowData row) => {
   for (final key in row.keys.toList()..sort()) key: row[key],
 };
-Future<CloudPack> _pack(
-  Snapshot data,
-  Directory folder,
-  List<RowData> refs,
-) async {
+Future<CloudPack> _pack(Snapshot data, Directory folder, CloudMap ids) async {
   final result = CloudPack();
-  final ids = {
-    for (final r in refs) '${r['entity']}_${r['localId']}': r['uid'],
-  };
   referenced(data);
   for (final entry in mediaColumns.entries) {
     final key = entry.value;
@@ -110,11 +104,11 @@ Future<CloudPack> _pack(
   for (final table in _parents) {
     for (final r in data[table]!) {
       final key = '${table}_${r['id']}';
-      final uid = ids[key] as String;
+      final uid = ids[key]!;
       final bindings = <String, String>{};
       void bind(String t, Object? id) {
         final ref = '${t}_$id';
-        bindings[ref] = ids[ref] as String;
+        bindings[ref] = ids[ref]!;
       }
 
       if (table == 'artist_events') {
@@ -146,14 +140,24 @@ class CloudChoice implements Exception {
   CloudChoice(this.token, this.initial);
 }
 
-Future<List<int>> _fetch(CloudStorage remote, String digest) async {
+Future<List<int>> _fetch(
+  CloudStorage remote,
+  CloudObjects objects,
+  String digest,
+) async {
   requireBackup(_digestName.hasMatch(digest));
-  final got = await remote.read('obj-$digest');
+  // Older indexes can omit the media list. The verified row supplies the hash.
+  if (objects.legacy) objects.names.putIfAbsent(digest, () => digest);
+  final id = objects.names[digest];
+  requireBackup(id != null);
+  final got = await remote.read('obj-$id');
   requireBackup(got != null && cloudHash(got.bytes) == digest);
   return got!.bytes;
 }
 
 class _Incoming {
+  final CloudObjects objects;
+  _Incoming(this.objects);
   final data = <String, List<RowData>>{for (final t in backupTables) t: []};
   final uid = <String, String>{};
   final images = <String, String>{};
@@ -170,7 +174,8 @@ class _Incoming {
     final bindings = <CloudMap>[];
     for (final key in index.keys.toList()..sort()) {
       final digest = index[key]!;
-      final bytes = local.bodies[digest] ?? (await _fetch(remote, digest));
+      final bytes =
+          local.bodies[digest] ?? (await _fetch(remote, objects, digest));
       total += bytes.length;
       if (total > 64 * imageMB) {
         throw const CloudIssue('limit');
@@ -260,7 +265,7 @@ class _Incoming {
     for (final entry in images.entries) {
       final f = local.files[entry.value];
       final bytes = f == null
-          ? await _fetch(remote, entry.value)
+          ? await _fetch(remote, objects, entry.value)
           : await f.readAsBytes();
       total += bytes.length;
       if (total > 512 * imageMB || bytes.length > 10 * imageMB) {
@@ -344,7 +349,9 @@ Future<bool> runCloud(
   if (link != null && background && link['dataset'] != dataset) {
     throw const CloudIssue('review');
   }
-  final snap = await snapshot(db);
+  final previous = CloudObjects.read(doc);
+  final identities = <String, String>{};
+  final snap = await snapshot(db, identities: identities);
   if (onboarding) {
     if (background || direction != null || !canApply()) {
       throw const CloudIssue('review');
@@ -363,7 +370,7 @@ Future<bool> runCloud(
         e.key: [for (final r in e.value) RowData.from(r)],
     },
     folder,
-    await db.query('local_changes', where: 'localId IS NOT NULL'),
+    identities,
   );
   Future<void> guard(DatabaseExecutor t) async {
     if (fingerprint != await _fingerprint(t)) {
@@ -414,11 +421,14 @@ Future<bool> runCloud(
   final push =
       head == null ||
       !mapEquals(next, cloud) ||
-      (!background && doc?['format'] == 'HoshiePre1');
+      (!background && doc?['format'] != cloudIndexFormat);
   if (pull && (background || !canApply())) {
     throw const CloudIssue('review');
   }
-  final incoming = _Incoming();
+  final incoming = _Incoming(previous);
+  var published = head?.bytes;
+  var objects = previous;
+  final unpublished = <String>[];
   Directory? temp;
   try {
     if (pull) {
@@ -434,14 +444,13 @@ Future<bool> runCloud(
       await incoming.stage(temp, remote, local);
     }
     if (push) {
-      final known = cloud.values.toSet();
-      final sent = <String>{
-        if (doc != null)
-          ...List<String>.from(doc['media'] as List? ?? const []),
-      };
-      final objects = next.values.toSet().difference(known);
+      final media = (pull ? incoming.images.values : local.files.keys).toSet();
+      objects = previous.advance({...next.values, ...media});
+      final uploads = objects.names.keys.toSet().difference(
+        previous.names.keys.toSet(),
+      );
       final report = head == null && !background ? onIndexProgress : null;
-      final total = objects.length + local.files.length + 1;
+      final total = uploads.length + 1;
       var done = 0;
       report?.call(0, total);
       void completed() {
@@ -449,40 +458,25 @@ Future<bool> runCloud(
         report?.call(done, total);
       }
 
-      for (final hash in objects) {
-        final bytes = local.bodies[hash]!;
-        final body = jsonDecode(utf8.decode(bytes));
-        final rows = body is List ? body : [body['row']];
-        for (final row in rows) {
-          for (final key in ['avatar', 'photo']) {
-            final id = row[key];
-            if (id is String && id.isNotEmpty && sent.add(id)) {
-              final file = local.files[id]!;
-              await putCloudObject(
-                destination,
-                id,
-                await file.readAsBytes(),
-                compatible,
-              );
-              completed();
-            }
-          }
-        }
-        await putCloudObject(destination, hash, bytes, compatible);
-        completed();
-      }
       final bytes = utf8.encode(
         jsonEncode({
           'format': cloudIndexFormat,
           'dataset': dataset,
           'index': next,
-          'media': (pull ? incoming.images.values : local.files.keys)
-              .toSet()
-              .toList(),
+          'media': media.toList(),
+          ...objects.fields,
         }),
       );
       if (bytes.length > 16 * imageMB) {
         throw const CloudIssue('limit');
+      }
+      for (final hash in uploads) {
+        final body =
+            local.bodies[hash] ?? await local.files[hash]!.readAsBytes();
+        final id = objects.names[hash]!;
+        await putCloudObject(destination, hash, body, compatible, objectId: id);
+        unpublished.add(id);
+        completed();
       }
       await guard(db);
       if (background) {
@@ -497,33 +491,32 @@ Future<bool> runCloud(
           !canApply()) {
         throw const CloudIssue('changed');
       }
-      await publishCloudIndex(destination, _indexName, head, bytes, compatible);
+      // Once publication starts a timeout may mean success. Only a definite
+      // conditional rejection proves the new names are still private.
+      final candidates = unpublished.toList();
+      unpublished.clear();
+      try {
+        await publishCloudIndex(
+          destination,
+          _indexName,
+          head,
+          bytes,
+          compatible,
+        );
+      } on CloudIssue catch (e) {
+        if (head != null && e.code == 'race') unpublished.addAll(candidates);
+        rethrow;
+      }
+      published = bytes;
       completed();
     }
     if (compatible && pull && !push) {
       final latest = await remote.read(_indexName);
-      if (latest == null ||
-          head == null ||
-          cloudHash(latest.bytes) != cloudHash(head.bytes)) {
+      if (latest == null || cloudHash(latest.bytes) != cloudHash(head.bytes)) {
         throw const CloudIssue('race');
       }
     }
     Future<void> commit(Transaction t) async {
-      if (pull) {
-        for (final e in incoming.uid.entries) {
-          final i = e.key.lastIndexOf('_');
-          final changed = await t.update(
-            'local_changes',
-            {'uid': e.value},
-            where: 'entity=? AND localId=?',
-            whereArgs: [
-              e.key.substring(0, i),
-              int.parse(e.key.substring(i + 1)),
-            ],
-          );
-          requireBackup(changed == 1);
-        }
-      }
       final current = (await t.query('local_dataset')).single;
       await t.update('local_changes', {'dirty': 0}, where: 'dirty=1');
       await t.insert('cloud_link', {
@@ -548,6 +541,7 @@ Future<bool> runCloud(
             throw const CloudIssue('review');
           }
         },
+        identities: incoming.uid,
         afterCloud: commit,
       );
     } else {
@@ -556,8 +550,22 @@ Future<bool> runCloud(
         await commit(t);
       });
     }
+    if (remote is ReclaimableStorage &&
+        published != null &&
+        objects.retired.isNotEmpty) {
+      await collectCloudObjects(remote, published, compatible);
+    }
     return pull;
   } finally {
+    if (remote is ReclaimableStorage) {
+      for (final id in unpublished) {
+        try {
+          await remote.deleteObject(id);
+        } catch (_) {
+          break;
+        }
+      }
+    }
     if (temp != null) {
       try {
         await temp.delete(recursive: true);
@@ -569,10 +577,25 @@ Future<bool> runCloud(
 @pragma('vm:entry-point')
 void hoshieWorker() {
   Workmanager().executeTask((name, input) async {
-    try {
-      if (name != _task) {
-        return true;
+    if (name != _task) return true;
+    final pair = input?['pair'];
+    Future<void> record(String? code) async {
+      if (pair is! String) return;
+      try {
+        if (code == null) {
+          await _vault.delete(key: _workerNotice);
+        } else {
+          await _vault.write(
+            key: _workerNotice,
+            value: jsonEncode({'pair': pair, 'code': code}),
+          );
+        }
+      } catch (_) {
+        // A notification failure must not change the worker's retry result.
       }
+    }
+
+    try {
       final c = await _config();
       if (c?['folder'] != 'hoshie-app-data') {
         return true;
@@ -594,12 +617,17 @@ void hoshieWorker() {
       } finally {
         remote.close();
       }
+      await record(null);
       return true;
     } on CloudChoice {
+      await record('conflict');
       return true;
     } on CloudIssue catch (e) {
+      // A background pull is deferred normally until a safe screen opens.
+      if (e.code != 'review') await record(e.code);
       return e.code == 'review' || e.code == 'missing';
-    } catch (_) {
+    } catch (e) {
+      await record(_errorCode(e));
       return false;
     }
   });
@@ -639,17 +667,60 @@ bool canInitializeCloud({
     ].every((name) => records[name]?.isEmpty == true);
 
 class CloudRunner extends ChangeNotifier {
+  String? _lastNotice;
+  String? _pendingNotice;
+
+  void showAutoIssue(String code) {
+    if (code.isEmpty || code == _lastNotice) return;
+    final context = uploadSurface;
+    if (context == null) {
+      _pendingNotice = code;
+      return;
+    }
+    _pendingNotice = null;
+    _lastNotice = code;
+    message(context, _c(code));
+  }
+
+  void clearNotices() {
+    _lastNotice = null;
+    _pendingNotice = null;
+  }
+
+  Future<void> _readWorkerNotice() async {
+    try {
+      final raw = await _vault.read(key: _workerNotice);
+      if (raw == null) return;
+      final saved = _strings(jsonDecode(raw));
+      await _vault.delete(key: _workerNotice);
+      if (saved['pair'] == config?['pair']) showAutoIssue(saved['code']!);
+    } catch (_) {
+      // Keep foreground sync available even if the notice cannot be read.
+    }
+  }
+
   final surfaces = <CloudSyncSurface<StatefulWidget>, ModalRoute<dynamic>>{};
   _HomeState? _owner;
   bool _queued = false;
   bool _scheduled = false;
+  bool _waitingForPull = false;
 
-  BuildContext? get activeSurface {
+  void requestUpload() {
+    if (config == null || paused) return;
+    _queued = true;
+    retryWhenVisible();
+  }
+
+  BuildContext? get activeSurface => _surface(pull: true);
+  BuildContext? get uploadSurface => _surface(pull: false);
+  BuildContext? _surface({required bool pull}) {
     if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
       return null;
     }
     for (final entry in surfaces.entries) {
-      if (entry.value.isCurrent && entry.key.mounted && entry.key.allowsCloudPull) {
+      if (entry.value.isCurrent &&
+          entry.key.mounted &&
+          (pull ? entry.key.allowsCloudPull : entry.key.allowsCloudUpload)) {
         return entry.key.context;
       }
     }
@@ -661,18 +732,32 @@ class CloudRunner extends ChangeNotifier {
       timer?.cancel();
       _owner = null;
       _queued = false;
+      _waitingForPull = false;
+      clearNotices();
     }
   }
 
   void retryWhenVisible() {
-    if (!_queued || _scheduled || checking || busy || paused) {
+    if (_pendingNotice != null) {
+      Timer.run(() {
+        if (_pendingNotice != null) showAutoIssue(_pendingNotice!);
+      });
+    }
+    if ((!_queued && !_waitingForPull) ||
+        _scheduled ||
+        checking ||
+        busy ||
+        paused) {
       return;
     }
     _scheduled = true;
     Timer.run(() {
       _scheduled = false;
       final home = _owner;
-      if (_queued && home != null && home.mounted && activeSurface != null) {
+      if (home != null &&
+          home.mounted &&
+          ((_queued && uploadSurface != null) ||
+              (_waitingForPull && activeSurface != null))) {
         tick(home, force: true);
       }
     });
@@ -828,6 +913,7 @@ class CloudRunner extends ChangeNotifier {
       await tick(home, force: true);
     } catch (_) {
       status = 'failed';
+      if (home.mounted) showAutoIssue(status);
       notifyListeners();
     }
   }
@@ -847,19 +933,25 @@ class CloudRunner extends ChangeNotifier {
       _queued = _queued || force;
       return;
     }
-    final requested = force || _queued;
-    if (activeSurface == null && requested) {
+    final requested =
+        force || _queued || (_waitingForPull && activeSurface != null);
+    if (_waitingForPull && !requested) return;
+    if (uploadSurface == null && requested) {
       _queued = true;
       return;
     }
     _queued = false;
+    if (activeSurface != null) _waitingForPull = false;
     checking = true;
+    var attempted = false;
     try {
       final db = home.widget.db;
       final now = DateTime.now();
       if (!requested && now.isBefore(next)) {
         return;
       }
+      attempted = true;
+      if (requested && !manual) await _readWorkerNotice();
       await statusFrom(db);
       if (busy || config == null || !home.mounted) {
         return;
@@ -872,7 +964,7 @@ class CloudRunner extends ChangeNotifier {
         return;
       }
       bool safe() => home.mounted && activeSurface != null;
-      if (!safe()) {
+      if (uploadSurface == null) {
         _queued = true;
         return;
       }
@@ -913,8 +1005,11 @@ class CloudRunner extends ChangeNotifier {
       paused = true;
     } catch (e) {
       if (e is CloudIssue && e.code == 'review') {
-        // A route or lifecycle change interrupted this foreground pull.
-        _queued = true;
+        // An order detail may upload, but a pull must wait for a safe route.
+        _waitingForPull = true;
+        if (uploadSurface != null && activeSurface == null) {
+          status = 'deferredPull';
+        }
         return;
       }
       status = _errorCode(e);
@@ -922,8 +1017,9 @@ class CloudRunner extends ChangeNotifier {
         paused = true;
       }
     } finally {
-      if (status != '') {
+      if (attempted && status.isNotEmpty) {
         next = DateTime.now().add(const Duration(seconds: 60));
+        if (!manual && home.mounted) showAutoIssue(status);
       }
       checking = false;
       notifyListeners();
@@ -1012,6 +1108,8 @@ class CloudRunner extends ChangeNotifier {
       await statusFrom(db);
       paused = false;
       status = '';
+      clearNotices();
+      _waitingForPull = false;
       next = DateTime.now();
       if (setup) {
         try {
