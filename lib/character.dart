@@ -137,9 +137,12 @@ class _CharacterPageState extends State<CharacterPage>
   final form = GlobalKey<FormState>();
   AvatarDraft? picked;
   bool busy = false;
-  Future<void> pick() async {
+  bool picking = false;
+  Future<void> pick([String? path]) async {
+    if (busy || picking) return;
+    picking = true;
     try {
-      final f = await selectAvatar(context);
+      final f = await selectAvatar(context, droppedPath: path);
       if (mounted && f != null) {
         setState(() => picked = f);
       }
@@ -147,6 +150,8 @@ class _CharacterPageState extends State<CharacterPage>
       if (mounted) {
         message(context, '${tr('图片无法打开')} $e');
       }
+    } finally {
+      picking = false;
     }
   }
 
@@ -247,7 +252,7 @@ class _CharacterPageState extends State<CharacterPage>
                 ),
               Wrap(
                 children: [
-                  TextButton(onPressed: pick, child: Text(tr('选择头像'))),
+                  _avatarButton(busy, pick),
                   if (picked != null || data['avatar'] != '')
                     TextButton(
                       onPressed: () => setState(() {

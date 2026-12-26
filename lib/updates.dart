@@ -14,6 +14,9 @@ String _updateText(String key) {
     'now': ['立即检查', '立即檢查', 'Check now', '今すぐ確認'],
     'latest': ['已是最新版本', '已是最新版本', 'Up to date', '最新バージョンです'],
     'new': ['发现新版本', '發現新版本', 'Update available', '新しいバージョンがあります'],
+    'currentVersion': ['当前版本', '目前版本', 'Current version', '現在のバージョン'],
+    'newVersion': ['新版本', '新版本', 'New version', '新しいバージョン'],
+    'later': ['稍后再说', '稍後再說', 'Later', '後で'],
     'view': ['查看更新', '查看更新', 'View release', '詳細を見る'],
     'fail': [
       '检查失败，请稍后重试',
@@ -97,6 +100,44 @@ void _viewRelease(BuildContext context, String tag) {
   openLink(context, '$hoshieRepository/releases/tag/$tag');
 }
 
+Future<bool?> _showWindowsUpdate(BuildContext context, String tag) {
+  final version = tag.startsWith('v') ? tag : 'v$tag';
+  return showDialog<bool>(
+    context: context,
+    builder: (ctx) {
+      final theme = Theme.of(ctx);
+      return AlertDialog(
+        alignment: Alignment.center,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('${_updateText("currentVersion")}  v$_hoshieVersion'),
+            const SizedBox(height: 10),
+            Text(
+              '${_updateText("newVersion")}  $version',
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: theme.colorScheme.primary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(_updateText('later')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(_updateText('view')),
+          ),
+        ],
+      );
+    },
+  );
+}
+
 bool _startupChecked = false;
 Future<void> _checkAtStartup(BuildContext context) async {
   if (_startupChecked) {
@@ -112,6 +153,13 @@ Future<void> _checkAtStartup(BuildContext context) async {
         !await _enabledUpdates() ||
         !context.mounted ||
         ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    if (_windows) {
+      final view = await _showWindowsUpdate(context, tag);
+      if (view == true && context.mounted) {
+        _viewRelease(context, tag);
+      }
       return;
     }
     ScaffoldMessenger.of(context).showSnackBar(
@@ -224,6 +272,18 @@ class _UpdatesState extends State<_UpdatesPage> {
         padding: const EdgeInsets.all(20),
         children: [
           const SizedBox(height: 24),
+          if (defaultTargetPlatform == TargetPlatform.android)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Center(
+                child: Image.asset(
+                  'android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png',
+                  width: 80,
+                  height: 80,
+                  excludeFromSemantics: true,
+                ),
+              ),
+            ),
           Text(
             'Hoshie',
             textAlign: TextAlign.center,

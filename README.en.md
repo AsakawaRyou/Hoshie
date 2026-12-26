@@ -2,15 +2,13 @@
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | English | [日本語](./README.ja.md)
 
-A personal commission management app for commissioners, built with Flutter.
-
-Currently only available on Android. Windows support is planned for a future update.
+Built with Flutter, Hoshie helps you manage the artwork you commission. **Available on Android and Windows.**
 
 ## Features
 
 - Commission management and progress tracking
 - Character and artist management
-- Multi-currency payments and exchange rate conversion (exchange rate data provided by [Frankfurter API](https://frankfurter.dev/); for reference only)
+- Multi-currency payments and exchange rate conversion (rates from the [Frankfurter API](https://frankfurter.dev/) are for reference only)
 - Commission calendar and event reminders
 - Expense statistics and analysis
 - Custom tags and advanced filtering
@@ -18,30 +16,41 @@ Currently only available on Android. Windows support is planned for a future upd
 - Customizable appearance (supports Material Design 3 and Minimal monochrome themes)
 - WebDAV and S3 cloud sync support
 - Multi-language support (Simplified Chinese / Traditional Chinese / English / Japanese)
+- **Open source and ad-free**
 
 ## Supported Platforms
 
 - Android
+- Windows (x64)
 
 ## How to Use
 
-- Download the package from [Release](https://github.com/AsakawaRyou/Hoshie/releases/latest) and install it
+### Installation
+
+- **Android** — Download the APK from the [Release](https://github.com/AsakawaRyou/Hoshie/releases/latest) page and install it.
+- **Windows** — Download the Portable ZIP from the [Release](https://github.com/AsakawaRyou/Hoshie/releases/latest) page. Extract all files, then run `hoshie.exe`.
+
+### Updating
+
+We recommend exporting a backup before updating on either platform.
+
+- **Android** — Download the latest APK and install it over the existing app.
+- **Windows** — Download the latest Portable ZIP and exit Hoshie completely. Extract the ZIP into the existing Hoshie folder and replace files with the same names when prompted. (If you chose to store your data in the application folder, **keep the `HoshieData` folder intact**.)
 
 ## Notes
 
-- App data is stored locally. To use across multiple devices, you can configure WebDAV and S3 cloud sync.
+- App data is stored locally. To sync data across devices, set up WebDAV or S3 cloud sync.
 
 - If cloud sync is enabled, **do not** edit or add data on multiple devices at the same time, or **data conflicts may occur**!
 
 - We recommend exporting backups regularly, and **be sure to back up your data** before updating or uninstalling the app.
 
-- Backup files exported from a newer version may **not** be importable into an older version.
-
+- Older versions may **not** be able to import backups exported from newer versions.
 
 ## License
 
-The source code of this project is licensed under the [GPL-3.0 license](./LICENSE).
+Hoshie’s source code is released under the [GPL-3.0 license](./LICENSE).
 
 Third-party components, icons, and other third-party resources used in this project are subject to their respective licenses or terms of use.
 
-The Hoshie app icon and logo are not covered by the open-source license for this project's source code. **Without permission, you may not use the app icon or logo in other applications, products, or services, and you may not copy, modify, redistribute, or use them for commercial purposes.**
+The Hoshie app icon and logo are excluded from the open-source license above. **Permission is required to copy, modify, or redistribute either the icon or the logo. It is also required to use them in other apps, products, or services or for any commercial purpose.**

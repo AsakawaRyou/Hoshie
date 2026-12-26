@@ -2,9 +2,7 @@
 
 [简体中文](./README.md) | 繁體中文 | [English](./README.en.md) | [日本語](./README.ja.md)
 
-基於 Flutter 開發的一款面向委託人的個人委託管理應用程式。
-
-目前僅支援 Android 平台，後續更新計畫支援 Windows 平台。
+Hoshie 是一款以 Flutter 開發、專為委託人設計的個人委託管理應用程式。**支援 Android 與 Windows。**
 
 ## 主要功能
 
@@ -18,18 +16,31 @@
 - 個人化外觀（支援 Material Design 3 與極簡黑白主題）
 - 支援 WebDAV 與 S3 雲端同步
 - 多語系支援（简体中文 / 繁體中文 / English / 日本語）
+- **開放原始碼，無廣告**
 
-## 目前支援平台
+## 支援平台
 
 - Android
+- Windows (x64)
 
 ## 使用方法
 
-- 下載 [Release](https://github.com/AsakawaRyou/Hoshie/releases/latest) 中的軟體套件並安裝
+### 安裝
+
+- **Android**：從 [Release](https://github.com/AsakawaRyou/Hoshie/releases/latest) 下載 APK 檔案並安裝。
+- **Windows**：從 [Release](https://github.com/AsakawaRyou/Hoshie/releases/latest) 下載 Portable 版 ZIP 壓縮檔，完整解壓縮後執行 `hoshie.exe`。
+
+### 更新
+
+兩個平台都建議在更新前先匯出備份。
+
+- **Android**：下載最新版 APK 檔案，直接覆蓋安裝。
+- **Windows**：下載最新的 Portable 版 ZIP 壓縮檔，完全結束 Hoshie 後，將壓縮檔解壓縮至原本的程式資料夾，並在出現提示時選擇取代同名檔案。
+  若您選擇將資料儲存在程式所在的資料夾，**請務必保留 `HoshieData` 資料夾**。
 
 ## 注意事項
 
-- 應用程式資料儲存於本機，多裝置使用可設定 WebDAV 與 S3 雲端同步。
+- 應用程式資料儲存於本機，如需在多台裝置上使用，可設定 WebDAV 或 S3 雲端同步。
 
 - 如果開啟了雲端同步，**請勿**在多台裝置上同時進行編輯、新增等操作，否則可能會**導致資料衝突**！
 
@@ -37,11 +48,10 @@
 
 - 由較新版本匯出的備份檔案，可能**無法**匯入至較舊版本。
 
-
 ## 授權
 
-本專案的原始碼依據 [GPL-3.0 license](./LICENSE) 授權。
+Hoshie 的原始碼依據 [GPL-3.0 license](./LICENSE) 發布。
 
 本專案所使用的第三方元件、圖示及其他第三方資源均遵循其各自的授權或授權條款。
 
-Hoshie 的應用程式圖示、Logo 不屬於本專案原始碼開源授權的授權範圍，**未經許可，不得將應用程式圖示、Logo 用於其他應用程式、產品或服務，不得擅自複製、修改、再散布或用於商業用途。**
+Hoshie 的應用程式圖示與 Logo 不在上述開放原始碼授權條款的適用範圍內。**未經許可，不得將應用程式圖示或 Logo 用於其他應用程式、產品或服務，也不得擅自複製、修改、再散布或用於商業用途。**

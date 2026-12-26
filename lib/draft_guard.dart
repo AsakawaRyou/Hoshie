@@ -45,7 +45,11 @@ class _DraftGuardState extends State<_DraftGuard> {
             ),
             TextButton(
               style: TextButton.styleFrom(
-                foregroundColor: Theme.of(ctx).colorScheme.error,
+                foregroundColor: appearanceColors(
+                  Theme.of(ctx).brightness,
+                  seed,
+                  false,
+                ).error,
               ),
               onPressed: () => Navigator.pop(ctx, true),
               child: Text(tr('不保存离开')),

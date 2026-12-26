@@ -318,12 +318,15 @@ class _ReportPageState extends State<ReportPage> {
         jsonKeys: format == 'json',
         only: format == 'csv' ? sheet : null,
       );
-      final result = await documents.invokeMethod<bool>('statisticsExport', {
-        'format': format,
-        'tables': tables,
-        'name':
-            'Hoshie-${format == 'csv' ? sheet : 'statistics'}-${dateKey(DateTime.now())}.$format',
-      });
+      final name =
+          'Hoshie-${format == 'csv' ? sheet : 'statistics'}-${dateKey(DateTime.now())}.$format';
+      final result = Platform.isWindows
+          ? await saveStatistics(name, format, tables)
+          : await documents.invokeMethod<bool>('statisticsExport', {
+              'format': format,
+              'tables': tables,
+              'name': name,
+            });
       if (mounted && result == true) {
         message(context, reportLabel('统计文件已保存'));
       }

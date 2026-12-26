@@ -237,6 +237,7 @@ class OrderCounts extends StatelessWidget {
             for (int i = 0; i < 3; i++)
               Expanded(
                 child: InkWell(
+                  borderRadius: _windows ? BorderRadius.circular(12) : null,
                   onTap: onSelect == null
                       ? null
                       : () => onSelect!(

@@ -395,6 +395,13 @@ class StylePage extends StatefulWidget {
 }
 
 class _StylePageState extends State<StylePage> {
+  _HoshieState? get desktop =>
+      _windows ? context.findAncestorStateOfType<_HoshieState>() : null;
+  void change(VoidCallback update) {
+    setState(update);
+    desktop?.previewStyle((selected, color, mono));
+  }
+
   late int selected = widget.mode;
   bool mono = monochrome;
   bool get first => widget.back != null;
@@ -459,74 +466,79 @@ class _StylePageState extends State<StylePage> {
         : selected == 1
         ? Brightness.light
         : Brightness.dark;
-    return _DraftGuard(
-      values: first ? const [] : [selected, mono, if (!mono) color],
-      busy: saving,
+    return PopScope<Object?>(
+      onPopInvokedWithResult: (popped, _) {
+        if (popped) desktop?.previewStyle(null);
+      },
       child: Theme(
         data: hoshieTheme(
           brightness,
           previewSeed: color,
           previewMonochrome: mono,
         ),
-        child: Scaffold(
-          appBar: AppBar(
-            title: Text(tr('个性化外观')),
-            leading: first ? BackButton(onPressed: widget.back) : null,
-            actions: [
-              if (!first)
-                TextButton(
-                  onPressed: saving ? null : save,
-                  child: Text(tr('保存')),
-                ),
-            ],
-          ),
-          bottomNavigationBar: first
-              ? SafeArea(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: FilledButton(
-                      onPressed: save,
-                      child: Text(tr('下一步')),
-                    ),
+        child: _DraftGuard(
+          values: first ? const [] : [selected, mono, if (!mono) color],
+          busy: saving,
+          child: Scaffold(
+            appBar: AppBar(
+              title: Text(tr('个性化外观')),
+              leading: first ? BackButton(onPressed: widget.back) : null,
+              actions: [
+                if (!first)
+                  TextButton(
+                    onPressed: saving ? null : save,
+                    child: Text(tr('保存')),
                   ),
-                )
-              : null,
-          body: AbsorbPointer(
-            absorbing: saving,
-            child: Form(
-              key: form,
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(tr('主题风格')),
-                    const SizedBox(height: 12),
-                    ThemeStylePicker(
-                      mono: mono,
-                      seed: color,
-                      onChange: (value) {
-                        FocusScope.of(context).unfocus();
-                        form.currentContext
-                            ?.findAncestorStateOfType<_DraftGuardState>()
-                            ?.colorInput(false);
-                        setState(() => mono = value);
-                      },
+              ],
+            ),
+            bottomNavigationBar: first
+                ? SafeArea(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: FilledButton(
+                        onPressed: save,
+                        child: Text(tr('下一步')),
+                      ),
                     ),
-                    const SizedBox(height: 28),
-                    Text(tr('显示模式')),
-                    const SizedBox(height: 12),
-                    AppearancePicker(
-                      mode: selected,
-                      onChange: (v) => setState(() => selected = v),
-                    ),
-                    if (!mono) ...[
+                  )
+                : null,
+            body: AbsorbPointer(
+              absorbing: saving,
+              child: Form(
+                key: form,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(tr('主题风格')),
+                      const SizedBox(height: 12),
+                      ThemeStylePicker(
+                        mono: mono,
+                        seed: color,
+                        onChange: (value) {
+                          FocusScope.of(context).unfocus();
+                          form.currentContext
+                              ?.findAncestorStateOfType<_DraftGuardState>()
+                              ?.colorInput(false);
+                          change(() => mono = value);
+                        },
+                      ),
                       const SizedBox(height: 28),
-                      Text(tr('应用主题色')),
-                      const SizedBox(height: 10),
-                      Palette(color, (v) => setState(() => color = v)),
+                      Text(tr('显示模式')),
+                      const SizedBox(height: 12),
+                      AppearancePicker(
+                        mode: selected,
+                        onChange: (v) => change(() => selected = v),
+                      ),
+                      if (!mono) ...[
+                        const SizedBox(height: 28),
+                        Text(tr('应用主题色')),
+                        const SizedBox(height: 10),
+                        Palette(color, (v) => change(() => color = v)),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),

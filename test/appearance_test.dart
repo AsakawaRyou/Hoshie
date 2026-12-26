@@ -8,6 +8,8 @@ import 'package:hoshie/main.dart'
         hoshieTheme,
         tagColors,
         OrderSortMenu,
+        GroupMode,
+        OrderGroupMenu,
         DeadlineText;
 import 'package:hoshie/store.dart';
 import 'package:sqflite/sqflite.dart' show Database, Transaction;
@@ -136,6 +138,33 @@ void main() {
       );
       expect(style.resolve({})!.fontWeight, isNot(FontWeight.bold));
     });
+    testWidgets('约稿分组菜单图标、选中项与切换 mono=$mono', (tester) async {
+      monochrome = mono;
+      addTearDown(() => monochrome = false);
+      await tester.binding.setSurfaceSize(const Size(320, 520));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      GroupMode? choice;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: hoshieTheme(mono ? Brightness.dark : Brightness.light),
+          home: Scaffold(
+            body: OrderGroupMenu(
+              current: GroupMode.platform,
+              onSelected: (value) => choice = value,
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('按平台'));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.brush_outlined), findsOneWidget);
+      expect(find.byType(PopupMenuDivider), findsOneWidget);
+      await tester.tap(find.text('按画师'));
+      await tester.pumpAndSettle();
+      expect(choice, GroupMode.artist);
+      expect(tester.takeException(), isNull);
+    });
     testWidgets('小屏日期排序菜单分组、选中和切换 mono=$mono', (tester) async {
       monochrome = mono;
       addTearDown(() => monochrome = false);
@@ -223,6 +252,54 @@ void main() {
     expect(db.settings, {'theme': 2});
     expect(monochrome, isFalse);
   });
+
+  for (final brightness in Brightness.values) {
+    testWidgets('极简黑白主题放弃修改使用红色 $brightness', (tester) async {
+      monochrome = true;
+      addTearDown(() => monochrome = false);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: hoshieTheme(brightness),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => Navigator.push<void>(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => StylePage(_StyleDb(), 0, (_) {}),
+                  ),
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      final preview = brightness == Brightness.light
+          ? Brightness.dark
+          : Brightness.light;
+      await tester.tap(find.text(preview == Brightness.dark ? '暗色' : '浅色'));
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(
+        Theme.of(tester.element(find.byType(AlertDialog))).brightness,
+        preview,
+      );
+      final discard = tester.widget<TextButton>(
+        find.widgetWithText(TextButton, '不保存离开'),
+      );
+      expect(
+        discard.style!.foregroundColor!.resolve({}),
+        appearanceColors(preview, seed, false).error,
+      );
+      await tester.tap(find.text('继续编辑'));
+      await tester.pumpAndSettle();
+      expect(find.byType(StylePage), findsOneWidget);
+    });
+  }
 
   testWidgets('小屏大字号能预览两种主题', (tester) async {
     await tester.pumpWidget(

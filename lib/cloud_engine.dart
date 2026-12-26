@@ -25,7 +25,44 @@ final _digestName = RegExp(r'^[0-9a-f]{64}$');
 final _identity = RegExp(r'^[0-9a-f]{32}$');
 String _jsonHash(Object? o) => cloudHash(utf8.encode(jsonEncode(o)));
 CloudMap _strings(Object? x) => Map<String, String>.from(x as Map);
+Future<WindowsCloudSettings> _desktopCloudSettings() async =>
+    WindowsCloudSettings(Directory(await getDatabasesPath()));
+
+Future<void> _saveCloudConfig(CloudMap? config) async {
+  if (!Platform.isWindows) {
+    if (config == null) {
+      await _vault.delete(key: _slot);
+    } else {
+      await _vault.write(key: _slot, value: jsonEncode(config));
+    }
+    return;
+  }
+  final settings = await _desktopCloudSettings();
+  if (config == null) {
+    await _vault.delete(key: _slot);
+    await settings.clear();
+  } else {
+    await settings.write(jsonEncode(config));
+  }
+}
+
 Future<CloudMap?> _config() async {
+  if (Platform.isWindows) {
+    final settings = await _desktopCloudSettings();
+    final stored = await settings.read();
+    if (stored != null) return _strings(jsonDecode(stored));
+
+    // Remove the previous per-user entry only after a verified round trip.
+    final legacy = await _vault.read(key: _slot);
+    if (legacy == null) return null;
+    final config = _strings(jsonDecode(legacy));
+    await settings.write(legacy);
+    if (await settings.read() != legacy) {
+      throw StateError('Cloud settings migration failed');
+    }
+    await _vault.delete(key: _slot);
+    return config;
+  }
   final text = await _vault.read(key: _slot);
   return text == null ? null : _strings(jsonDecode(text));
 }
@@ -634,6 +671,8 @@ void hoshieWorker() {
 }
 
 Future<void> _schedule(CloudMap? config) async {
+  // Windows uses CloudRunner's timer while the app is running.
+  if (Platform.isWindows) return;
   await Workmanager().initialize(hoshieWorker);
   await Workmanager().cancelByUniqueName(_task);
   if (config == null) {
@@ -679,7 +718,7 @@ class CloudRunner extends ChangeNotifier {
     }
     _pendingNotice = null;
     _lastNotice = code;
-    message(context, _c(code));
+    _syncMessage(context, _c(code));
   }
 
   void clearNotices() {
@@ -714,7 +753,8 @@ class CloudRunner extends ChangeNotifier {
   BuildContext? get activeSurface => _surface(pull: true);
   BuildContext? get uploadSurface => _surface(pull: false);
   BuildContext? _surface({required bool pull}) {
-    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+    if (!_canSync ||
+        (pull && WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed)) {
       return null;
     }
     for (final entry in surfaces.entries) {
@@ -820,7 +860,7 @@ class CloudRunner extends ChangeNotifier {
       if (!active() || !mapEquals(config, original)) {
         throw const CloudIssue('changed');
       }
-      await _vault.write(key: _slot, value: jsonEncode(updated));
+      await _saveCloudConfig(updated);
       config = updated;
       if (!same) {
         paused = true;
@@ -918,6 +958,13 @@ class CloudRunner extends ChangeNotifier {
     }
   }
 
+  bool get _canSync {
+    final state = WidgetsBinding.instance.lifecycleState;
+    return state == AppLifecycleState.resumed ||
+        (_windows &&
+            (state == AppLifecycleState.inactive || state == AppLifecycleState.hidden));
+  }
+
   Future<void> tick(
     _HomeState home, {
     bool force = false,
@@ -926,7 +973,7 @@ class CloudRunner extends ChangeNotifier {
     if (!home.mounted ||
         config == null ||
         (paused && !manual) ||
-        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+        !_canSync) {
       return;
     }
     if (busy || checking) {
@@ -1036,7 +1083,7 @@ class CloudRunner extends ChangeNotifier {
     final remote = RemoteFiles(configToSave);
     try {
       await remote.probe();
-      await _vault.write(key: _slot, value: jsonEncode(configToSave));
+      await _saveCloudConfig(configToSave);
       config = configToSave;
       if (!paused) {
         status = '';
@@ -1102,7 +1149,7 @@ class CloudRunner extends ChangeNotifier {
         } catch (_) {}
       }
       if (setup) {
-        await _vault.write(key: _slot, value: jsonEncode(c));
+        await _saveCloudConfig(c);
         config = c;
       }
       await statusFrom(db);

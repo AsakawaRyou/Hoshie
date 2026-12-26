@@ -1,16 +1,25 @@
 part of 'main.dart';
 
 class LanguagePage extends StatefulWidget {
-  final Database db;
-  final VoidCallback refresh;
+  final Database? db;
+  final VoidCallback? refresh;
+  final WindowsStorageChoice? storage;
+  final Future<void> Function(int, bool)? start;
   final bool first;
-  const LanguagePage(this.db, this.refresh, {super.key, this.first = false});
+  const LanguagePage(this.db, this.refresh, {super.key, this.first = false})
+    : storage = null,
+      start = null;
+  const LanguagePage.firstLaunch(this.storage, this.start, {super.key})
+    : first = true,
+      db = null,
+      refresh = null;
   @override
   State<LanguagePage> createState() => _LanguagePageState();
 }
 
 class _LanguagePageState extends State<LanguagePage> {
   int choice = language;
+  late bool program = widget.storage?.inProgram ?? false;
   bool saving = false;
   Future<void> save() async {
     if (saving) {
@@ -18,7 +27,11 @@ class _LanguagePageState extends State<LanguagePage> {
     }
     setState(() => saving = true);
     try {
-      await widget.db.insert('settings', {
+      if (widget.start != null) {
+        await widget.start!(choice, program);
+        return;
+      }
+      await widget.db!.insert('settings', {
         'key': 'language',
         'value': choice,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
@@ -26,14 +39,17 @@ class _LanguagePageState extends State<LanguagePage> {
         return;
       }
       language = choice;
-      widget.refresh();
+      widget.refresh!();
       if (!widget.first) {
         Navigator.pop(context);
       }
     } catch (e) {
       if (mounted) {
         setState(() => saving = false);
-        message(context, tr('无法保存'));
+        message(
+          context,
+          translations[e is FileSystemException ? '目录不可用' : '无法保存']![choice],
+        );
       }
     }
   }
@@ -42,7 +58,9 @@ class _LanguagePageState extends State<LanguagePage> {
   Widget build(BuildContext context) {
     String preview(String key) => translations[key]![choice];
     return Scaffold(
-      appBar: AppBar(title: Text(widget.first ? 'Hoshie' : preview('语言'))),
+      appBar: AppBar(
+        title: Text(widget.first && !_windows ? 'Hoshie' : preview('语言')),
+      ),
       body: SafeArea(
         child: Column(
           children: [
@@ -67,6 +85,22 @@ class _LanguagePageState extends State<LanguagePage> {
                       trailing: choice == i ? const Icon(Icons.check) : null,
                       onTap: saving ? null : () => setState(() => choice = i),
                     ),
+                  if (widget.storage
+                      case final WindowsStorageChoice storage) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
+                      child: Text(
+                        preview('存储目录'),
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                    ),
+                    _StorageOptions(
+                      storage,
+                      program,
+                      choice,
+                      saving ? null : (v) => setState(() => program = v),
+                    ),
+                  ],
                 ],
               ),
             ),

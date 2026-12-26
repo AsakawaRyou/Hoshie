@@ -21,8 +21,28 @@ bool avatarFormat(String name, List<int> bytes) {
           extension == 'png' && signature([137, 80, 78, 71, 13, 10, 26, 10]));
 }
 
-Future<AvatarDraft?> selectAvatar(BuildContext context) async {
-  final file = await ImagePicker().pickImage(source: ImageSource.gallery);
+Widget _avatarButton(bool busy, Future<void> Function([String?]) pick) =>
+    _FileDrop(
+      enabled: !busy,
+      onDrop: (path) => pick(path),
+      child: TextButton(
+        onPressed: busy ? null : () => pick(),
+        child: Text(tr(_windows ? '选择或拖入头像' : '选择头像')),
+      ),
+    );
+
+Future<AvatarDraft?> selectAvatar(
+  BuildContext context, {
+  String? droppedPath,
+}) async {
+  if (droppedPath != null &&
+      !RegExp(r'\.(png|jpe?g)$', caseSensitive: false).hasMatch(droppedPath)) {
+    message(context, tr('仅支持 JPG、JPEG 和 PNG 图片'));
+    return null;
+  }
+  final file = droppedPath == null
+      ? await ImagePicker().pickImage(source: ImageSource.gallery)
+      : XFile(droppedPath);
   if (file == null || !context.mounted) {
     return null;
   }
@@ -251,24 +271,46 @@ class _CropPageState extends State<_CropPage> {
     if (side <= 0) {
       return const SizedBox.shrink();
     }
+    Offset imagePoint(Offset local) =>
+        area.topLeft + local * (area.width / side);
+    void transform(double scale, Offset focus, Offset local) {
+      setState(() {
+        zoom = scale.clamp(1.0, 6.0);
+        final point =
+            focus + (Offset(side / 2, side / 2) - local) * (area.width / side);
+        center = avatarSquare(source, point, zoom).center;
+      });
+    }
+
     return Center(
       child: SizedBox.square(
         dimension: side,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onScaleStart: (d) {
-            initialZoom = zoom;
-            anchor = area.topLeft + d.localFocalPoint * (area.width / side);
-          },
-          onScaleUpdate: (d) => setState(() {
-            zoom = (initialZoom * d.scale).clamp(1.0, 6.0).toDouble();
-            final point =
-                anchor +
-                (Offset(side / 2, side / 2) - d.localFocalPoint) *
-                    (area.width / side);
-            center = avatarSquare(source, point, zoom).center;
-          }),
-          child: CustomPaint(painter: _CropPainter(image!, area)),
+        child: Listener(
+          key: const ValueKey('crop-canvas'),
+          onPointerSignal: !_windows
+              ? null
+              : (event) {
+                  if (event is! PointerScrollEvent || event.scrollDelta.dy == 0) {
+                    return;
+                  }
+                  final local = event.localPosition;
+                  transform(
+                    zoom * exp(-event.scrollDelta.dy / 600),
+                    imagePoint(local),
+                    local,
+                  );
+                  initialZoom = zoom;
+                },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onScaleStart: (d) {
+              initialZoom = zoom;
+              anchor = imagePoint(d.localFocalPoint);
+            },
+            onScaleUpdate: (d) =>
+                transform(initialZoom * d.scale, anchor, d.localFocalPoint),
+            child: CustomPaint(painter: _CropPainter(image!, area)),
+          ),
         ),
       ),
     );
@@ -299,7 +341,7 @@ class _CropPageState extends State<_CropPage> {
                     Expanded(child: LayoutBuilder(builder: frame)),
                     const SizedBox(height: 12),
                     Text(
-                      tr('拖动调整位置，双指缩放'),
+                      tr(_windows ? '拖动调整位置，滚轮缩放' : '拖动调整位置，双指缩放'),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                     Row(

@@ -100,6 +100,12 @@ String _c(String k) {
     'interval': ['定时同步', '定時同步', 'Sync interval', '同期間隔'],
     'never': ['不定时同步', '關閉定時同步', 'No scheduled sync', '定期同期なし'],
     'minutes': ['分钟', '分鐘', 'min', '分'],
+    'windowsHint': [
+      '启动、返回前台和修改后自动同步。退出应用后停止同步。',
+      '啟動、回到前景和修改後自動同步。結束應用程式後停止同步。',
+      'Sync on launch, resume and after edits. Sync stops when the app exits.',
+      '起動時、復帰時、変更後に同期します。アプリを終了すると同期も停止します。',
+    ],
     'hint': [
       '启动、返回前台和修改数据后自动同步。后台仅上传无冲突的改动。',
       '啟動、回到前景和修改資料後自動同步。背景僅上傳無衝突的變更。',
@@ -521,7 +527,7 @@ class _CloudPageState extends State<CloudPage>
         if (!await confirm('disconnect', 'keep')) {
           return;
         }
-        await _vault.delete(key: _slot);
+        await _saveCloudConfig(null);
         runner.config = null;
         runner.clearNotices();
         runner.last = null;
@@ -543,7 +549,7 @@ class _CloudPageState extends State<CloudPage>
           draft['minutes'] = minutes;
           return;
         }
-        await _vault.write(key: _slot, value: jsonEncode(cfg));
+        await _saveCloudConfig(cfg);
         runner.config = cfg;
         try {
           await _schedule(cfg);
@@ -767,7 +773,7 @@ class _CloudPageState extends State<CloudPage>
                         '$n': n == 0 ? _c('never') : '$n ${_c('minutes')}',
                     }, (v) => act('interval', minutes: v)),
                   const SizedBox(height: 10),
-                  Text(_c('hint'), style: style),
+                  Text(_c(Platform.isWindows ? 'windowsHint' : 'hint'), style: style),
                   const SizedBox(height: 8),
                   ListTile(
                     contentPadding: EdgeInsets.zero,

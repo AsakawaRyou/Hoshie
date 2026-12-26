@@ -1,6 +1,6 @@
 part of 'main.dart';
 
-const _hoshieVersion = '0.9.1';
+const _hoshieVersion = '1.0.0';
 
 String displayName(String value) =>
     value.trim().isEmpty ? 'Hoshie' : value.trim();
@@ -37,7 +37,12 @@ class ProfileHeader extends StatelessWidget {
     return InkWell(
       onTap: onEdit,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 20, 16, 22),
+        padding: EdgeInsets.fromLTRB(
+          _windows ? 10 : 20,
+          20,
+          _windows ? 6 : 16,
+          22,
+        ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -100,9 +105,12 @@ class _ProfilePageState extends State<ProfilePage> {
   AvatarDraft? picked;
   bool busy = false;
   bool get first => widget.finish != null;
-  Future<void> pick() async {
+  bool picking = false;
+  Future<void> pick([String? path]) async {
+    if (busy || picking) return;
+    picking = true;
     try {
-      final file = await selectAvatar(context);
+      final file = await selectAvatar(context, droppedPath: path);
       if (mounted && file != null) {
         setState(() => picked = file);
       }
@@ -110,6 +118,8 @@ class _ProfilePageState extends State<ProfilePage> {
       if (mounted) {
         message(context, tr('读取图片失败'));
       }
+    } finally {
+      picking = false;
     }
   }
 
@@ -217,7 +227,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 Wrap(
                   alignment: WrapAlignment.center,
                   children: [
-                    TextButton(onPressed: pick, child: Text(tr('选择头像'))),
+                    _avatarButton(busy, pick),
                     if (picked != null || image.isNotEmpty)
                       TextButton(
                         onPressed: () => setState(() {
@@ -268,6 +278,85 @@ class _SettingsPageState extends State<SettingsPage>
   @override
   void onCloudReload() => setState(() {});
 
+  Future<void> chooseStorage(WindowsStorageChoice choice) async {
+    var program = choice.pending ?? choice.inProgram;
+    final selected = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: Text(tr('存储目录')),
+          content: SizedBox(
+            width: 480,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _StorageOptions(
+                    choice,
+                    program,
+                    language,
+                    (exe) => update(() => program = exe),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(tr('切换目录说明')),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, program),
+              child: Text(MaterialLocalizations.of(context).okButtonLabel),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (selected == null || !mounted) return;
+    if (choice.pending == null && selected == choice.inProgram) return;
+    try {
+      await choice.select(selected);
+      if (!mounted) return;
+      setState(() {});
+      if (choice.pending != null) {
+        final restart = await showDialog<bool>(
+          context: context,
+          builder: (dialog) => AlertDialog(
+            title: Text(tr('请重启 Hoshie')),
+            content: SelectableText(
+              '${tr("重启后使用新目录")}\n\n${choice.other.path}',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog, false),
+                child: Text(tr('稍后')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialog, true),
+                child: Text(tr('立即重启')),
+              ),
+            ],
+          ),
+        );
+        if (restart != true || !mounted) return;
+        if (cloudRunner.checking || cloudRunner.busy) {
+          _syncMessage(context, _c('busy'));
+          return;
+        }
+        final launched = await _windowChannel.invokeMethod<bool>('restart');
+        if (launched != true && mounted) _syncMessage(context, tr('无法自动重启'));
+      }
+    } on PlatformException {
+      if (mounted) _syncMessage(context, tr('无法自动重启'));
+    } on FileSystemException {
+      if (mounted) message(context, tr('目录不可用'));
+    }
+  }
+
   late int mode = widget.home.mode;
   Future<void> showPage(Widget child) async {
     await Navigator.push(
@@ -283,8 +372,15 @@ class _SettingsPageState extends State<SettingsPage>
   Widget build(BuildContext context) {
     final home = widget.home;
     return Scaffold(
-      appBar: AppBar(title: Text(tr('设置'))),
+      appBar: AppBar(
+        automaticallyImplyLeading: !_windows,
+        title: Text(tr('设置')),
+        actions: [if (_windows && !_showSidebar(context)) const CloseButton()],
+      ),
       body: ListView(
+        padding: _windows
+            ? const EdgeInsets.symmetric(horizontal: 12, vertical: 6)
+            : null,
         children: [
           ListTile(
             title: Text(tr('个性化外观')),
@@ -316,6 +412,27 @@ class _SettingsPageState extends State<SettingsPage>
             onTap: () => showPage(OrderSettingsPage(home.db, home.folder)),
           ),
           cloudTile(home),
+          if (home.storage case final WindowsStorageChoice choice)
+            ListTile(
+              leading: const Icon(Icons.folder_outlined),
+              title: Text(tr('存储目录')),
+              subtitle: Text(
+                choice.failed
+                    ? tr('目录不可用')
+                    : choice.pending == null
+                    ? choice.current.path
+                    : '${tr("下次启动时切换")} · ${choice.other.path}',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => chooseStorage(choice),
+            ),
+          if (_windows)
+            ListTile(
+              title: Text(tr('启动与关闭')),
+              leading: const Icon(Icons.power_settings_new_rounded),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => showPage(const _StartupSettings()),
+            ),
           ListTile(
             title: Text(tr('备份与恢复')),
             leading: const Icon(Icons.backup_outlined),
@@ -374,6 +491,9 @@ class _OrderSettingsPageState extends State<OrderSettingsPage>
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(tr('约稿设置'))),
     body: ListView(
+      padding: _windows
+          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 6)
+          : null,
       children: [
         ListTile(
           title: Text(tr('币种管理')),

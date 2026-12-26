@@ -62,6 +62,9 @@ class OrderAlarmField extends StatelessWidget {
   Future<void> pick(BuildContext context) async {
     dismissEditorKeyboard();
     var initial = orderAlarmMinutes(value);
+    if (initial == null && _windows) {
+      initial = (await _desktopReminders.settings())['minutes'] as int?;
+    }
     if (initial == null && Platform.isAndroid) {
       try {
         final config = await documents.invokeMapMethod<String, dynamic>(

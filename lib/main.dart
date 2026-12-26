@@ -1,7 +1,9 @@
 import 'dart:io';
+import 'dart:math' show exp;
 import 'dart:async' show Timer;
 
-import 'package:flutter/foundation.dart' show mapEquals, defaultTargetPlatform;
+import 'package:flutter/foundation.dart'
+    show mapEquals, listEquals, defaultTargetPlatform;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:workmanager/workmanager.dart'
@@ -14,12 +16,20 @@ import 'dart:typed_data' show Uint8List;
 import 'dart:ui' as ui;
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
+import 'package:lpinyin/lpinyin.dart' show PinyinHelper;
+import 'package:url_launcher/url_launcher.dart';
+
+import 'windows_storage.dart';
+import 'windows_report.dart';
+
+import 'package:local_notifier/local_notifier.dart';
 
 import 'store.dart';
 import 'strings.dart';
@@ -46,6 +56,8 @@ part 'backup.dart';
 part 'report.dart';
 part 'calendar.dart';
 part 'reminders.dart';
+part 'windows_reminders.dart';
+part 'windows_layout.dart';
 part 'order_alarm.dart';
 part 'editor.dart';
 part 'finance.dart';
@@ -60,31 +72,20 @@ part 'trend.dart';
 part 'home_pending.dart';
 part 'home_sections.dart';
 
+const _localizations = GlobalMaterialLocalizations.delegates;
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
-    final db = await openStore();
-    exchange = ExchangeService(db);
-    await _readHomeFxPreference();
-    await loadConfig(db);
-    final folder = await getApplicationDocumentsDirectory();
-    final saved = await db.query(
-      'settings',
-      where: 'key=?',
-      whereArgs: ['language'],
-    );
-    final chosen = saved.isEmpty ? null : saved.first['value'] as int?;
-    language = chosen != null && chosen >= 0 && chosen < locales.length
-        ? chosen
-        : initialized
-        ? 0
-        : initialLanguage(WidgetsBinding.instance.platformDispatcher.locale);
-    final pref = await db.query(
-      'settings',
-      where: 'key=?',
-      whereArgs: ['theme'],
-    );
-    runApp(Hoshie(db, folder, pref.isEmpty ? 0 : pref.first['value'] as int));
+    final storage = Platform.isWindows
+        ? WindowsStorageChoice(
+            await getApplicationSupportDirectory(),
+            Directory(
+              '${File(Platform.resolvedExecutable).parent.path}\\HoshieData',
+            ),
+          )
+        : null;
+    runApp(await launchHoshie(storage));
   } catch (e) {
     runApp(
       MaterialApp(
@@ -96,6 +97,57 @@ Future<void> main() async {
       ),
     );
   }
+}
+
+Future<Widget> launchHoshie(WindowsStorageChoice? storage) async {
+  if (storage != null) {
+    final root = await storage.resolve();
+    if (!await storage.hasDatabase) {
+      language = initialLanguage(
+        WidgetsBinding.instance.platformDispatcher.locale,
+      );
+      return _WindowsFirstLaunch(storage);
+    }
+    return _openHoshie(await initializeWindowsStorage(root), storage);
+  }
+  return _openHoshie(await getApplicationDocumentsDirectory(), null);
+}
+
+Future<Hoshie> _openHoshie(
+  Directory folder,
+  WindowsStorageChoice? storage, {
+  int? firstLanguage,
+}) async {
+  final db = await openStore();
+  if (firstLanguage != null) {
+    await db.insert('settings', {
+      'key': 'language',
+      'value': firstLanguage,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+  exchange = ExchangeService(db);
+  await _readHomeFxPreference();
+  await loadConfig(db);
+  final saved = await db.query(
+    'settings',
+    where: 'key=?',
+    whereArgs: ['language'],
+  );
+  final chosen = saved.isEmpty ? null : saved.first['value'] as int?;
+  language = chosen != null && chosen >= 0 && chosen < locales.length
+      ? chosen
+      : initialized
+      ? 0
+      : initialLanguage(WidgetsBinding.instance.platformDispatcher.locale);
+  final pref = await db.query('settings', where: 'key=?', whereArgs: ['theme']);
+
+  return Hoshie(
+    db,
+    folder,
+    pref.isEmpty ? 0 : pref.first['value'] as int,
+    storage: storage,
+    languageChosen: firstLanguage != null,
+  );
 }
 
 int get avatarSeed => monochrome
@@ -117,6 +169,11 @@ ThemeData hoshieTheme(
   );
   return ThemeData(
     useMaterial3: true,
+    pageTransitionsTheme: _windows
+        ? const PageTransitionsTheme(
+            builders: {TargetPlatform.windows: _WindowsTransitions()},
+          )
+        : null,
     colorScheme: colors,
     scaffoldBackgroundColor: colors.surface,
     appBarTheme: AppBarThemeData(
@@ -167,6 +224,9 @@ ThemeData hoshieTheme(
       thickness: 1,
     ),
     listTileTheme: ListTileThemeData(
+      shape: _windows
+          ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))
+          : null,
       iconColor: colors.onSurfaceVariant,
       subtitleTextStyle: TextStyle(
         fontSize: 13,
@@ -205,47 +265,74 @@ ThemeData hoshieTheme(
   );
 }
 
-AppBar sectionBar(int page, String title, {int? count}) => AppBar(
-  key: ValueKey<int>(page),
-  titleSpacing: 20,
-  notificationPredicate: (_) => false,
-  title: Row(
-    children: [
-      Flexible(
-        child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
-      ),
-      if (count != null)
-        Padding(
-          padding: const EdgeInsets.only(left: 9),
-          child: Builder(
-            builder: (context) => Semantics(
-              label: orderCount(count),
-              excludeSemantics: true,
-              child: Text(
-                '$count',
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+AppBar sectionBar(int page, String title, {int? count, Widget? action}) =>
+    AppBar(
+      toolbarHeight: _windows ? 68 : null,
+      actions: [?action],
+      key: ValueKey<int>(page),
+      titleSpacing: 20,
+      notificationPredicate: (_) => false,
+      title: Row(
+        children: [
+          Flexible(
+            child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+          if (count != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 9),
+              child: Builder(
+                builder: (context) => Semantics(
+                  label: orderCount(count),
+                  excludeSemantics: true,
+                  child: Text(
+                    '$count',
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
-        ),
-    ],
-  ),
-);
+        ],
+      ),
+    );
 
 class Hoshie extends StatefulWidget {
   final Database db;
   final Directory folder;
   final int mode;
-  const Hoshie(this.db, this.folder, this.mode, {super.key});
+  final WindowsStorageChoice? storage;
+  final bool languageChosen;
+  const Hoshie(
+    this.db,
+    this.folder,
+    this.mode, {
+    super.key,
+    this.storage,
+    this.languageChosen = false,
+  });
   @override
   State<Hoshie> createState() => _HoshieState();
 }
 
 class _HoshieState extends State<Hoshie> {
+  final desktopHome = GlobalKey<_HomeState>();
+
+  final selected = ValueNotifier<int>(0);
+  @override
+  void dispose() {
+    selected.dispose();
+
+    super.dispose();
+  }
+
+  (int, int, bool)? preview;
+  void previewStyle((int, int, bool)? value) {
+    if (mounted && preview != value) setState(() => preview = value);
+  }
+
   late int mode = widget.mode;
-  bool chooseLanguage = !initialized;
+  late bool chooseLanguage = !initialized && !widget.languageChosen;
   bool chooseCloud = false;
   bool chooseAppearance = false;
   bool chooseProfile = false, chooseExchange = false;
@@ -257,20 +344,49 @@ class _HoshieState extends State<Hoshie> {
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'Hoshie',
+
     debugShowCheckedModeBanner: false,
     builder: (context, child) => ListenableBuilder(
       listenable: cloudRunner,
-      child: child,
+      child: _windows
+          ? _WindowChrome(
+              _DesktopShell(
+                desktopHome,
+
+                selected,
+                initialized &&
+                    !chooseLanguage &&
+                    !chooseAppearance &&
+                    !chooseProfile &&
+                    !chooseExchange &&
+                    !chooseCloud,
+                preview?.$3 ?? monochrome,
+                child!,
+              ),
+            )
+          : child,
       builder: (context, page) =>
           CloudIndexProgress(phase: cloudRunner.indexPhase, child: page!),
     ),
-    localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    localizationsDelegates: _localizations,
     supportedLocales: locales,
     locale: locales[language],
-    theme: hoshieTheme(Brightness.light),
-    darkTheme: hoshieTheme(Brightness.dark),
-    themeMode: ThemeMode.values[mode],
-    home: chooseLanguage
+    theme: hoshieTheme(
+      Brightness.light,
+      previewSeed: preview?.$2,
+      previewMonochrome: preview?.$3,
+    ),
+    darkTheme: hoshieTheme(
+      Brightness.dark,
+      previewSeed: preview?.$2,
+      previewMonochrome: preview?.$3,
+    ),
+    themeMode: ThemeMode.values[preview?.$1 ?? mode],
+    home: _rootPage(),
+  );
+
+  Widget _rootPage() {
+    final root = chooseLanguage
         ? LanguagePage(widget.db, refreshLanguage, first: true)
         : chooseCloud
         ? CloudIntro(
@@ -283,11 +399,13 @@ class _HoshieState extends State<Hoshie> {
             widget.db,
             mode,
             (value) => setState(() {
+              preview = null;
               mode = value;
               chooseAppearance = false;
               chooseProfile = true;
             }),
             back: () => setState(() {
+              preview = null;
               chooseAppearance = false;
               chooseExchange = true;
             }),
@@ -330,8 +448,27 @@ class _HoshieState extends State<Hoshie> {
             mode,
             refreshLanguage,
             (n) => setState(() => mode = n),
-          ),
-  );
+            key: _windows ? desktopHome : null,
+            desktopPage: _windows ? selected : null,
+            storage: widget.storage,
+          );
+    return _windows && root is! Home
+        ? _DesktopSetup(
+            root,
+            chooseLanguage
+                ? 0
+                : chooseCloud
+                ? 5
+                : chooseProfile
+                ? 4
+                : chooseAppearance
+                ? 3
+                : chooseExchange
+                ? 2
+                : 1,
+          )
+        : root;
+  }
 }
 
 class Home extends StatefulWidget {
@@ -340,12 +477,16 @@ class Home extends StatefulWidget {
   final int mode;
   final VoidCallback refreshLanguage;
   final ValueChanged<int> changeMode;
+  final WindowsStorageChoice? storage;
+  final ValueNotifier<int>? desktopPage;
   const Home(
     this.db,
     this.folder,
     this.mode,
     this.refreshLanguage,
     this.changeMode, {
+    this.desktopPage,
+    this.storage,
     super.key,
   });
   @override
@@ -376,7 +517,42 @@ const orderFilters = ['全部', '进行中', '待付款', '已完成', '已取�
 
 class _HomeState extends State<Home>
     with WidgetsBindingObserver, CloudSyncSurface<Home> {
-  int page = 0, filter = 0;
+  int _page = 0, filter = 0;
+  int get page => _page;
+  set page(int value) {
+    _page = value;
+    widget.desktopPage?.value = value;
+  }
+
+  Future<void> _selectDesktop(int index) async {
+    final nav = Navigator.of(context);
+    bool root = false, guarded = false;
+    nav.popUntil((route) {
+      if (route.isFirst) return root = true;
+      if (route is! PageRoute ||
+          (index == 5 && route.settings.name == '/settings')) {
+        return true;
+      }
+      guarded = route.popDisposition == RoutePopDisposition.doNotPop;
+      return guarded;
+    });
+    if (guarded) await nav.maybePop();
+    if (!root || !mounted) return;
+    FocusScope.of(context).unfocus();
+    if (index != 5) {
+      setState(() => page = index);
+      return;
+    }
+    widget.desktopPage?.value = 5;
+    try {
+      await open(SettingsPage(widget));
+    } finally {
+      if (mounted && widget.desktopPage?.value == 5) {
+        widget.desktopPage?.value = page;
+      }
+    }
+  }
+
   bool _filterChanged = false;
   final _selectedFilter = GlobalKey();
   static const _filterKey = 'hoshie.orders.filter';
@@ -599,12 +775,14 @@ class _HomeState extends State<Home>
   final _homeScroll = ScrollController();
   bool get _hasReminderBridge =>
       defaultTargetPlatform == TargetPlatform.android;
-  Future<void> _openReminder() async {
-    if (!_hasReminderBridge || !ready || !mounted) return;
+  Future<void> _openReminder([Map<String, dynamic>? desktopTarget]) async {
+    if ((!_hasReminderBridge && desktopTarget == null) || !ready || !mounted) {
+      return;
+    }
     try {
-      final target = await documents.invokeMapMethod<String, dynamic>(
-        'takeReminder',
-      );
+      final target =
+          desktopTarget ??
+          await documents.invokeMapMethod<String, dynamic>('takeReminder');
       if (!mounted || target == null || !validDay(target['day'])) return;
       final id = target['orderId'];
       if (id is int && id > 0) {
@@ -642,16 +820,18 @@ class _HomeState extends State<Home>
   }
 
   bool ready = false;
-  List<String> get names => [tr('首页'), tr('约稿'), tr('角色'), tr('画师'), tr('我的')];
+  List<String> get names => _pageNames;
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (_windows) HardwareKeyboard.instance.addHandler(_refreshKey);
     if (_hasReminderBridge) {
       documents.setMethodCallHandler((call) async {
         if (call.method == 'reminderTap') await _openReminder();
       });
     }
+    if (_windows) _desktopReminders.navigate = _openReminder;
     _restoreSections();
     _restoreFilter();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -691,6 +871,10 @@ class _HomeState extends State<Home>
   void dispose() {
     cloudRunner._detach(this);
     if (_hasReminderBridge) documents.setMethodCallHandler(null);
+    if (_windows) {
+      HardwareKeyboard.instance.removeHandler(_refreshKey);
+      _desktopReminders.stop();
+    }
     _homeScroll.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -742,8 +926,14 @@ class _HomeState extends State<Home>
   }
 
   Future<void> open(Widget screen) async {
-    await Navigator.of(context)
-        .push<Object?>(MaterialPageRoute<Object?>(builder: (_) => screen));
+    await Navigator.of(context).push<Object?>(
+      MaterialPageRoute<Object?>(
+        settings: screen is SettingsPage
+            ? const RouteSettings(name: "/settings")
+            : null,
+        builder: (_) => screen,
+      ),
+    );
     if (mounted) {
       await loadConfig(widget.db);
       if (mounted) {
@@ -827,78 +1017,160 @@ class _HomeState extends State<Home>
     final upcoming = orders.where(active).toList();
     final booked = scheduledOrders(orders);
     final unpaid = orders.where((o) => balance(o) > 0).toList();
-    return ListView(
+    final overview = <Widget>[
+      panel(
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              flex: 2,
+              child: metric(tr('进行中'), upcoming.length.toString()),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              flex: 3,
+              child: HomePendingSummary(
+                orders,
+                page == 0,
+                unpaid,
+                showAllCurrencies,
+                () => setState(() => showAllCurrencies = !showAllCurrencies),
+              ),
+            ),
+          ],
+        ),
+      ),
+      OrderCalendar(
+        selectedDay,
+        events,
+        (d) => setState(() => selectedDay = d),
+        (row) {
+          if (row.containsKey('artistId')) {
+            open(
+              ArtistEventEditor(widget.db, {
+                'id': row['artistId'],
+                'name': row['artist'],
+              }, row),
+            );
+          } else {
+            details(row);
+          }
+        },
+        () => open(const ReminderPage()),
+        key: _calendarKey,
+      ),
+    ];
+    final agenda = <Widget>[
+      if (booked.isNotEmpty)
+        ..._section(
+          'scheduled',
+          '排单安排',
+          booked,
+          (o) => scheduleTile(o, 'scheduled'),
+        ),
+      ..._section('due', '交稿安排', upcoming, (o) => scheduleTile(o, 'due')),
+      if (upcoming.isEmpty)
+        empty(
+          orders.isEmpty
+              ? tr(_windows ? '点击 +，记录第一份约稿' : '点击右下角的 +，记录第一份约稿')
+              : tr('暂无进行中的约稿'),
+          Icons.event_available_outlined,
+        ),
+      if (unpaid.isNotEmpty)
+        ..._section(
+          'unpaid',
+          '待付款',
+          unpaid,
+          (o) => HomePendingTile(
+            title: '${o['title']}',
+            artist: homeArtistLine(o),
+            currency: '${o['currency']}',
+            cents: balance(o),
+            onTap: () => details(o),
+          ),
+        ),
+    ];
+    Widget singleColumn() => ListView(
       controller: _homeScroll,
       padding: const EdgeInsets.only(bottom: 100),
-      children: [
-        panel(
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                flex: 2,
-                child: metric(tr('进行中'), upcoming.length.toString()),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                flex: 3,
-                child: HomePendingSummary(
-                  orders,
-                  page == 0,
-                  unpaid,
-                  showAllCurrencies,
-                  () => setState(() => showAllCurrencies = !showAllCurrencies),
+      children: [...overview, ...agenda],
+    );
+    if (!_windows) return singleColumn();
+    return LayoutBuilder(
+      builder: (context, box) {
+        if (box.maxWidth >= 840) {
+          return Padding(
+            key: const ValueKey('desktop-dashboard'),
+            padding: const EdgeInsets.fromLTRB(6, 4, 22, 20),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  flex: 11,
+                  child: ListView(controller: _homeScroll, children: overview),
                 ),
-              ),
-            ],
-          ),
-        ),
-        OrderCalendar(
-          selectedDay,
-          events,
-          (d) => setState(() => selectedDay = d),
-          (row) {
-            if (row.containsKey('artistId')) {
-              open(
-                ArtistEventEditor(widget.db, {
-                  'id': row['artistId'],
-                  'name': row['artist'],
-                }, row),
-              );
-            } else {
-              details(row);
-            }
-          },
-          () => open(const ReminderPage()),
-          key: _calendarKey,
-        ),
-        if (booked.isNotEmpty)
-          ..._section(
-            'scheduled',
-            '排单安排',
-            booked,
-            (o) => scheduleTile(o, 'scheduled'),
-          ),
-        ..._section('due', '交稿安排', upcoming, (o) => scheduleTile(o, 'due')),
-        if (upcoming.isEmpty)
-          empty(
-            orders.isEmpty ? tr('点击右下角的 +，记录第一份约稿') : tr('暂无进行中的约稿'),
-            Icons.event_available_outlined,
-          ),
-        if (unpaid.isNotEmpty)
-          ..._section(
-            'unpaid',
-            '待付款',
-            unpaid,
-            (o) => HomePendingTile(
-              title: '${o['title']}',
-              artist: homeArtistLine(o),
-              currency: '${o['currency']}',
-              cents: balance(o),
-              onTap: () => details(o),
+                const SizedBox(width: 6),
+                Expanded(
+                  flex: 10,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Material(
+                      color: colors.surfaceContainerLow,
+                      borderRadius: appCorners(22),
+                      clipBehavior: Clip.antiAlias,
+                      child: orders.isEmpty
+                          ? CustomScrollView(
+                              primary: false,
+                              slivers: [
+                                SliverToBoxAdapter(child: heading(tr('交稿安排'))),
+                                SliverFillRemaining(
+                                  hasScrollBody: false,
+                                  child: Center(
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.event_available_outlined,
+                                          size: 44,
+                                          color: colors.outline,
+                                        ),
+                                        const SizedBox(height: 16),
+                                        Text(
+                                          tr('暂无进行中的约稿'),
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .titleMedium,
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          tr('点击 +，记录第一份约稿'),
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodyMedium
+                                              ?.copyWith(
+                                                color: colors.onSurfaceVariant,
+                                              ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            )
+                          : ListView(
+                              primary: false,
+                              padding: const EdgeInsets.only(bottom: 16),
+                              children: agenda,
+                            ),
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ),
-      ],
+          );
+        }
+        return singleColumn();
+      },
     );
   }
 
@@ -907,45 +1179,12 @@ class _HomeState extends State<Home>
     child: Row(
       children: [
         Flexible(
-          child: PopupMenuButton<GroupMode>(
-            initialValue: grouping,
-            tooltip: groupLabel(grouping),
+          child: OrderGroupMenu(
+            current: grouping,
             onSelected: (mode) => setState(() {
               grouping = mode;
               folded.clear();
             }),
-            itemBuilder: (_) => [
-              for (final m in GroupMode.values)
-                CheckedPopupMenuItem(
-                  value: m,
-                  checked: m == grouping,
-                  child: Text(groupLabel(m)),
-                ),
-            ],
-            child: SizedBox(
-              height: 48,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.view_agenda_outlined,
-                    size: 18,
-                    color: colors.primary,
-                  ),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      groupLabel(grouping),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelLarge
-                          ?.copyWith(color: colors.primary),
-                    ),
-                  ),
-                  Icon(Icons.expand_more, size: 18, color: colors.primary),
-                ],
-              ),
-            ),
           ),
         ),
       ],
@@ -981,19 +1220,6 @@ class _HomeState extends State<Home>
           child: ListTile(
             dense: true,
             contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-            leading: tint == null
-                ? null
-                : Container(
-                    width: 11,
-                    height: 11,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: tint,
-                      border: Border.all(color: colors.outline.withAlpha(85)),
-                    ),
-                  ),
-            minLeadingWidth: 11,
-            horizontalTitleGap: 10,
             title: Text(
               group.title,
               maxLines: 2,
@@ -1005,9 +1231,29 @@ class _HomeState extends State<Home>
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(group.rows.length.toString()),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: colors.surface.withAlpha(210),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 3,
+                    ),
+                    child: Text(
+                      group.rows.length.toString(),
+                      style: Theme.of(context).textTheme.labelMedium
+                          ?.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ),
                 const SizedBox(width: 8),
-                Icon(closed ? Icons.expand_more : Icons.expand_less, size: 20),
+                AnimatedRotation(
+                  turns: closed ? 0 : -.5,
+                  duration: const Duration(milliseconds: 180),
+                  child: const Icon(Icons.expand_more_rounded, size: 20),
+                ),
               ],
             ),
             onTap: () => setState(() {
@@ -1019,7 +1265,17 @@ class _HomeState extends State<Home>
         ),
       );
       if (!closed) {
-        yield* group.rows.map(tile);
+        for (final (index, row) in group.rows.indexed) {
+          if (index != 0) {
+            yield Divider(
+              indent: 20,
+              endIndent: 20,
+              height: 1,
+              color: colors.outlineVariant.withAlpha(100),
+            );
+          }
+          yield tile(row);
+        }
       }
     }
   }
@@ -1179,7 +1435,10 @@ class _HomeState extends State<Home>
                       children: [
                         for (final c in matches)
                           SizedBox(
-                            width: (box.maxWidth - 12) / 2,
+                            width:
+                                (box.maxWidth + 12) /
+                                    _directoryColumns(box.maxWidth) -
+                                12,
                             child: Material(
                               color: colors.surfaceContainerLow,
                               borderRadius: appCorners(18),
@@ -1221,16 +1480,18 @@ class _HomeState extends State<Home>
                 )
               else
                 for (final c in matches)
-                  ListTile(
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 5,
+                  _desktopRow(
+                    ListTile(
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: _windows ? 10 : 20,
+                        vertical: 5,
+                      ),
+                      leading: avatar(widget.folder, c),
+                      title: Text('${c['name']}'),
+                      subtitle: Text(count(c)),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => show(c),
                     ),
-                    leading: avatar(widget.folder, c),
-                    title: Text('${c['name']}'),
-                    subtitle: Text(count(c)),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => show(c),
                   ),
             ],
           ),
@@ -1240,19 +1501,43 @@ class _HomeState extends State<Home>
   }
 
   final _syncArtists = GlobalKey<_ArtistsPageState>();
+  bool _refreshKey(KeyEvent event) {
+    if (event.logicalKey != LogicalKeyboardKey.f5 ||
+        event is! KeyDownEvent ||
+        !mounted) {
+      return false;
+    }
+    _pullCloud();
+    return true;
+  }
+
   Future<void> _pullCloud() async {
-    if (!mounted || cloudRunner.config == null) {
+    if (!mounted) return;
+    if (cloudRunner.busy || cloudRunner.checking || !ready) {
+      _syncMessage(context, _c('busy'));
       return;
     }
-    if (cloudRunner.busy || cloudRunner.checking) {
-      message(context, _c('busy'));
+    if (_windows &&
+        ModalRoute.of(context)?.isCurrent != true &&
+        cloudRunner.activeSurface == null) {
+      _syncMessage(context, tr('请返回主页面刷新'));
       return;
     }
+    if (cloudRunner.config == null) {
+      if (!_windows) return;
+      await reload();
+      await _syncArtists.currentState?.reload();
+      if (mounted) {
+        _syncMessage(context, '${tr("已刷新")} · ${_c("sync")} · ${_c("off")}');
+      }
+      return;
+    }
+    if (_windows) _syncMessage(context, tr('正在同步…'));
     await cloudRunner.tick(this, force: true, manual: true);
-    if (!mounted || ModalRoute.of(context)?.isCurrent != true) {
+    if (!mounted || (!_windows && ModalRoute.of(context)?.isCurrent != true)) {
       return;
     }
-    message(
+    _syncMessage(
       context,
       _c(cloudRunner.status.isEmpty ? 'done' : cloudRunner.status),
     );
@@ -1271,35 +1556,41 @@ class _HomeState extends State<Home>
     final now = DateTime.now();
     return ListView(
       children: [
-        ProfileHeader(
-          widget.folder,
-          nickname,
-          personalImage,
-          () => open(ProfilePage(widget.db, widget.folder)),
+        _desktopRow(
+          ProfileHeader(
+            widget.folder,
+            nickname,
+            personalImage,
+            () => open(ProfilePage(widget.db, widget.folder)),
+          ),
         ),
         OrderCounts(orders, now, onSelect: showFiltered),
         panel(PaymentSummary(orders, now)),
-        ListTile(
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 20,
-            vertical: 6,
+        _desktopRow(
+          ListTile(
+            contentPadding: EdgeInsets.symmetric(
+              horizontal: _windows ? 10 : 20,
+              vertical: 6,
+            ),
+            leading: const Icon(Icons.insights_outlined),
+            title: Text(tr('数据统计')),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: statistics,
           ),
-          leading: const Icon(Icons.insights_outlined),
-          title: Text(tr('数据统计')),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: statistics,
         ),
-        const SizedBox(height: 4),
-        ListTile(
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 20,
-            vertical: 6,
+        if (!_windows) ...[
+          const SizedBox(height: 4),
+          ListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 20,
+              vertical: 6,
+            ),
+            leading: const Icon(Icons.settings_outlined),
+            title: Text(tr('设置')),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => open(SettingsPage(widget)),
           ),
-          leading: const Icon(Icons.settings_outlined),
-          title: Text(tr('设置')),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => open(SettingsPage(widget)),
-        ),
+        ],
       ],
     );
   }
@@ -1307,98 +1598,126 @@ class _HomeState extends State<Home>
   @override
   Widget build(BuildContext context) {
     final shown = visibleOrders();
-    return Scaffold(
+    final desktop = _windows;
+    final rail = desktop && _showSidebar(context);
+
+    final addLabel = tr(
+      page == 3
+          ? '添加画师'
+          : page == 2
+          ? '添加角色'
+          : '添加约稿',
+    );
+    void add() {
+      if (page == 3) {
+        final state = _syncArtists.currentState;
+        if (state != null && !state.loading) state.addArtist();
+      } else if (page == 2) {
+        open(
+          CharacterPage(
+            widget.db,
+            widget.folder,
+            null,
+            paletteIndex: characters.length,
+          ),
+        );
+      } else {
+        edit();
+      }
+    }
+
+    void select(int i) {
+      FocusScope.of(context).unfocus();
+      setState(() => page = i);
+    }
+
+    final content = !ready
+        ? const Center(child: CircularProgressIndicator())
+        : _cloudTabs(
+            IndexedStack(
+              index: page,
+              children: [
+                home(),
+                list(shown),
+                people(),
+                page == 3
+                    ? ArtistsPage(
+                        widget.db,
+                        widget.folder,
+                        key: _syncArtists,
+                        onChanged: reload,
+                        grid: artistGrid,
+                        onLayout: (v) => changeLayout(v, artist: true),
+                      )
+                    : const SizedBox.shrink(),
+                personalPage(),
+              ],
+            ),
+          );
+    final canAdd = ready && page < 4;
+    final screen = Scaffold(
       appBar: sectionBar(
         page,
-        page == 0 ? 'Hoshie' : names[page],
+        page == 0 && !rail ? 'Hoshie' : names[page],
         count: page == 1 && ready ? shown.length : null,
-      ),
-      body: !ready
-          ? const Center(child: CircularProgressIndicator())
-          : _cloudTabs(
-              IndexedStack(
-                index: page,
+        action: desktop
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  home(),
-                  list(shown),
-                  people(),
-                  page == 3
-                      ? ArtistsPage(
-                          widget.db,
-                          widget.folder,
-                          key: _syncArtists,
-                          onChanged: reload,
-                          grid: artistGrid,
-                          onLayout: (v) => changeLayout(v, artist: true),
-                        )
-                      : const SizedBox.shrink(),
-                  personalPage(),
-                ],
-              ),
-            ),
-      floatingActionButton: !ready || page > 3
-          ? null
-          : page == 3
-          ? FloatingActionButton(
-              tooltip: tr('添加画师'),
-              onPressed: () {
-                final state = _syncArtists.currentState;
-                if (state != null && !state.loading) {
-                  state.addArtist();
-                }
-              },
-              child: const Icon(Icons.add),
-            )
-          : FloatingActionButton(
-              tooltip: page == 2 ? tr('添加角色') : tr('添加约稿'),
-              onPressed: () {
-                if (page == 2) {
-                  open(
-                    CharacterPage(
-                      widget.db,
-                      widget.folder,
-                      null,
-                      paletteIndex: characters.length,
+                  ListenableBuilder(
+                    listenable: cloudRunner,
+                    builder: (_, _) => cloudRunner.config == null
+                        ? const SizedBox.shrink()
+                        : IconButton(
+                            tooltip: '${_c("now")} (F5)',
+                            icon: const Icon(Icons.sync_rounded),
+                            onPressed: ready ? _pullCloud : null,
+                          ),
+                  ),
+                  if (!rail)
+                    IconButton(
+                      icon: const Icon(Icons.settings_outlined),
+                      tooltip: tr("设置"),
+                      onPressed: () => _selectDesktop(5),
                     ),
-                  );
-                } else {
-                  edit();
-                }
-              },
+                  if (rail && canAdd)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 8),
+                      child: FilledButton.icon(
+                        onPressed: add,
+                        icon: const Icon(Icons.add_rounded, size: 20),
+                        label: Text(addLabel),
+                      ),
+                    ),
+                  const SizedBox(width: 18),
+                ],
+              )
+            : null,
+      ),
+      body: content,
+      floatingActionButton: rail || !canAdd
+          ? null
+          : FloatingActionButton(
+              tooltip: addLabel,
+              onPressed: add,
               child: const Icon(Icons.add),
             ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: page,
-        onDestinationSelected: (i) {
-          FocusScope.of(context).unfocus();
-          setState(() => page = i);
-        },
-        destinations: [
-          for (int i = 0; i < names.length; i++)
-            NavigationDestination(
-              label: names[i],
-              selectedIcon: Icon(
-                [
-                  Icons.home,
-                  Icons.assignment,
-                  Icons.people,
-                  Icons.brush,
-                  Icons.account_circle,
-                ][i],
-              ),
-              icon: Icon(
-                [
-                  Icons.home_outlined,
-                  Icons.assignment_outlined,
-                  Icons.people_outline,
-                  Icons.brush_outlined,
-                  Icons.account_circle_outlined,
-                ][i],
-              ),
+      bottomNavigationBar: rail
+          ? null
+          : NavigationBar(
+              selectedIndex: page,
+              onDestinationSelected: select,
+              destinations: [
+                for (final (i, name) in names.indexed)
+                  NavigationDestination(
+                    label: name,
+                    icon: Icon(_destinations[i].$1),
+                    selectedIcon: Icon(_destinations[i].$2),
+                  ),
+              ],
             ),
-        ],
-      ),
     );
+    return screen;
   }
 }
 
@@ -1413,7 +1732,9 @@ class OrderListRow extends StatelessWidget {
     super.key,
   });
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => _desktopRow(_row(context));
+
+  Widget _row(BuildContext context) {
     final o = order;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -1426,7 +1747,10 @@ class OrderListRow extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        padding: EdgeInsets.symmetric(
+          horizontal: _windows ? 10 : 20,
+          vertical: 14,
+        ),
         child: LayoutBuilder(
           builder: (_, constraints) => Row(
             crossAxisAlignment: CrossAxisAlignment.start,

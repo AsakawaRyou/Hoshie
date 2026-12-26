@@ -403,123 +403,134 @@ class _MonthPageState extends State<MonthPage> {
     return Scaffold(
       appBar: AppBar(title: Text(tr('选择年月'))),
       body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-              child: Row(
-                children: [
-                  IconButton(
-                    tooltip: loc.previousPageTooltip,
-                    onPressed: year == 1900
-                        ? null
-                        : () => setState(() {
-                            year--;
-                            years = false;
-                          }),
-                    icon: const Icon(Icons.chevron_left),
-                  ),
-                  Expanded(
-                    child: Center(
-                      child: Tooltip(
-                        message: tr('选择年份'),
-                        child: TextButton.icon(
-                          key: const ValueKey('choose-year'),
-                          style: TextButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                          ),
-                          onPressed: () => setState(() => years = !years),
-                          label: Text(
-                            loc.formatYear(DateTime(year)),
-                            style: theme.textTheme.titleLarge,
-                          ),
-                          icon: Icon(
-                            years ? Icons.expand_less : Icons.expand_more,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: _windows ? 520 : double.infinity,
+            ),
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        tooltip: loc.previousPageTooltip,
+                        onPressed: year == 1900
+                            ? null
+                            : () => setState(() {
+                                year--;
+                                years = false;
+                              }),
+                        icon: const Icon(Icons.chevron_left),
+                      ),
+                      Expanded(
+                        child: Center(
+                          child: Tooltip(
+                            message: tr('选择年份'),
+                            child: TextButton.icon(
+                              key: const ValueKey('choose-year'),
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
+                              ),
+                              onPressed: () => setState(() => years = !years),
+                              label: Text(
+                                loc.formatYear(DateTime(year)),
+                                style: theme.textTheme.titleLarge,
+                              ),
+                              icon: Icon(
+                                years ? Icons.expand_less : Icons.expand_more,
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                    ),
+                      IconButton(
+                        tooltip: loc.nextPageTooltip,
+                        onPressed: year == 2200
+                            ? null
+                            : () => setState(() {
+                                year++;
+                                years = false;
+                              }),
+                        icon: const Icon(Icons.chevron_right),
+                      ),
+                    ],
                   ),
-                  IconButton(
-                    tooltip: loc.nextPageTooltip,
-                    onPressed: year == 2200
-                        ? null
-                        : () => setState(() {
-                            year++;
+                ),
+                Expanded(
+                  child: years
+                      ? YearPicker(
+                          firstDate: DateTime(1900),
+                          lastDate: DateTime(2200, 12, 31),
+                          selectedDate: DateTime(year, widget.initial.month),
+                          onChanged: (day) => setState(() {
+                            year = day.year;
                             years = false;
                           }),
-                    icon: const Icon(Icons.chevron_right),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: years
-                  ? YearPicker(
-                      firstDate: DateTime(1900),
-                      lastDate: DateTime(2200, 12, 31),
-                      selectedDate: DateTime(year, widget.initial.month),
-                      onChanged: (day) => setState(() {
-                        year = day.year;
-                        years = false;
-                      }),
-                    )
-                  : GridView.count(
-                      padding: const EdgeInsets.all(16),
-                      crossAxisCount: 3,
-                      mainAxisSpacing: 12,
-                      crossAxisSpacing: 12,
-                      childAspectRatio: 1.6,
-                      children: [
-                        for (int m = 1; m <= 12; m++)
-                          Builder(
-                            builder: (context) {
-                              final active =
-                                  year == widget.initial.year &&
-                                  m == widget.initial.month;
-                              final colors = theme.colorScheme;
-                              return Semantics(
-                                selected: active,
-                                child: Material(
-                                  color: active
-                                      ? colors.primary
-                                      : colors.surfaceContainerLow,
-                                  borderRadius: appCorners(18),
-                                  clipBehavior: Clip.antiAlias,
-                                  child: InkWell(
-                                    key: ValueKey('pick-month-$m'),
-                                    onTap: () {
-                                      final delta =
-                                          (year - widget.initial.year) * 12 +
-                                          m -
-                                          widget.initial.month;
-                                      Navigator.pop(
-                                        context,
-                                        changeMonth(widget.initial, delta),
-                                      );
-                                    },
-                                    child: Center(
-                                      child: Text(
-                                        language == 2
-                                            ? english[m - 1]
-                                            : '${m}月',
-                                        style: theme.textTheme.titleMedium
-                                            ?.copyWith(
-                                              color: active
-                                                  ? colors.onPrimary
-                                                  : colors.onSurface,
-                                            ),
+                        )
+                      : GridView.count(
+                          padding: const EdgeInsets.all(16),
+                          crossAxisCount: 3,
+                          mainAxisSpacing: 12,
+                          crossAxisSpacing: 12,
+                          childAspectRatio: _windows ? 2.35 : 1.6,
+                          children: [
+                            for (int m = 1; m <= 12; m++)
+                              Builder(
+                                builder: (context) {
+                                  final active =
+                                      year == widget.initial.year &&
+                                      m == widget.initial.month;
+                                  final colors = theme.colorScheme;
+                                  return Semantics(
+                                    selected: active,
+                                    child: Material(
+                                      color: active
+                                          ? colors.primary
+                                          : colors.surfaceContainerLow,
+                                      borderRadius: appCorners(18),
+                                      clipBehavior: Clip.antiAlias,
+                                      child: InkWell(
+                                        key: ValueKey('pick-month-$m'),
+                                        onTap: () {
+                                          final delta =
+                                              (year - widget.initial.year) *
+                                                  12 +
+                                              m -
+                                              widget.initial.month;
+                                          Navigator.pop(
+                                            context,
+                                            changeMonth(widget.initial, delta),
+                                          );
+                                        },
+                                        child: Center(
+                                          child: Text(
+                                            language == 2
+                                                ? english[m - 1]
+                                                : '${m}月',
+                                            style: theme.textTheme.titleMedium
+                                                ?.copyWith(
+                                                  color: active
+                                                      ? colors.onPrimary
+                                                      : colors.onSurface,
+                                                ),
+                                          ),
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                      ],
-                    ),
+                                  );
+                                },
+                              ),
+                          ],
+                        ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

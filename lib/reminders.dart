@@ -1,6 +1,7 @@
 part of 'main.dart';
 
 Future<void> syncEvents(Map<String, List<OrderEvent>> events) async {
+  if (_windows) return _desktopReminders.refresh(events);
   if (!Platform.isAndroid) {
     return;
   }
@@ -162,10 +163,12 @@ class _ReminderPageState extends State<ReminderPage>
     }
     setState(() => busy = true);
     try {
-      config = await documents.invokeMapMethod<String, dynamic>(
-        'reminders',
-        changes,
-      );
+      config = _windows
+          ? await _desktopReminders.settings(changes)
+          : await documents.invokeMapMethod<String, dynamic>(
+              'reminders',
+              changes,
+            );
     } catch (_) {
       if (mounted) {
         message(context, tr('提醒设置失败'));
@@ -179,7 +182,13 @@ class _ReminderPageState extends State<ReminderPage>
 
   Future<void> testNotice() async {
     try {
-      await documents.invokeMethod<void>('testNotice', {'text': tr('测试通知已送达')});
+      if (_windows) {
+        await _desktopReminders.show(tr('测试通知已送达'));
+      } else {
+        await documents.invokeMethod<void>('testNotice', {
+          'text': tr('测试通知已送达'),
+        });
+      }
     } catch (_) {
       if (mounted) {
         message(context, tr('提醒设置失败'));
@@ -318,7 +327,16 @@ class _ReminderPageState extends State<ReminderPage>
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                     child: Text(
-                      tr('为减少提醒延迟，建议在系统设置中允许 Hoshie 后台运行和自启动。不同手机的设置名称可能有所不同。'),
+                      _windows
+                          ? const [
+                              '请允许 Windows 通知。最小化窗口后仍会提醒，退出应用后停止提醒。',
+                              '請允許 Windows 通知。最小化視窗後仍會提醒，結束應用程式後停止提醒。',
+                              'Allow Windows notifications. Reminders work while minimized and stop when you exit.',
+                              'Windows の通知を許可してください。最小化中も通知されますが、終了すると停止します。',
+                            ][language]
+                          : tr(
+                              '为减少提醒延迟，建议在系统设置中允许 Hoshie 后台运行和自启动。不同手机的设置名称可能有所不同。',
+                            ),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ),

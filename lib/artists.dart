@@ -24,7 +24,13 @@ Future<void> openLink(BuildContext context, String url) async {
     if (uri == null) {
       throw const FormatException();
     }
-    await documents.invokeMethod<bool>('link', {'url': uri.toString()});
+    if (Platform.isWindows) {
+      if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+        throw const FormatException();
+      }
+    } else {
+      await documents.invokeMethod<bool>('link', {'url': uri.toString()});
+    }
   } catch (e) {
     if (context.mounted) {
       message(context, tr('无法打开链接'));
@@ -215,7 +221,7 @@ class _ArtistsPageState extends State<ArtistsPage> {
     return ListTile(
       key: ValueKey<int>(row['id'] as int),
       leading: portrait(row, 23),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 5),
+      contentPadding: EdgeInsets.symmetric(horizontal: _windows ? 10 : 20, vertical: 5),
 
       title: Text(
         row['name'] as String,
@@ -292,31 +298,39 @@ class _ArtistsPageState extends State<ArtistsPage> {
                           ],
                         )
                       : widget.grid
-                      ? ListView.builder(
-                          key: ValueKey(query),
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
-                          itemCount: (list.length + 1) ~/ 2,
-                          itemBuilder: (_, i) => Padding(
-                            padding: const EdgeInsets.only(bottom: 12),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(child: card(list[i * 2])),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: i * 2 + 1 < list.length
-                                      ? card(list[i * 2 + 1])
-                                      : const SizedBox.shrink(),
+                      ? LayoutBuilder(
+                          builder: (_, box) {
+                            final columns = _directoryColumns(
+                              box.maxWidth - 32,
+                            );
+                            return ListView.builder(
+                              key: ValueKey(query),
+                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+                              itemCount: (list.length + columns - 1) ~/ columns,
+                              itemBuilder: (_, row) => Padding(
+                                padding: const EdgeInsets.only(bottom: 12),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    for (int col = 0; col < columns; col++) ...[
+                                      if (col > 0) const SizedBox(width: 12),
+                                      Expanded(
+                                        child: row * columns + col < list.length
+                                            ? card(list[row * columns + col])
+                                            : const SizedBox.shrink(),
+                                      ),
+                                    ],
+                                  ],
                                 ),
-                              ],
-                            ),
-                          ),
+                              ),
+                            );
+                          },
                         )
                       : ListView.builder(
                           key: ValueKey(query),
                           padding: const EdgeInsets.only(bottom: 96),
                           itemCount: list.length,
-                          itemBuilder: (_, i) => tile(list[i]),
+                          itemBuilder: (_, i) => _desktopRow(tile(list[i])),
                         ),
                 ),
               ],

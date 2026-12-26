@@ -187,7 +187,7 @@ class _ArtistOverviewState extends State<ArtistOverview>
         return;
       }
       await load();
-      if (Platform.isAndroid) {
+      if (Platform.isAndroid || _windows) {
         try {
           await reschedule(widget.db);
         } catch (_) {

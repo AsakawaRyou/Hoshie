@@ -88,3 +88,7 @@ android/.gradle/
 # IDE
 .idea/
 *.iml
+
+# Original application icons
+/assets/icon/app_icon.png
+/assets/icon/foreground.png

@@ -182,6 +182,7 @@ class _TimelineEntry extends StatelessWidget {
     final colors = theme.colorScheme;
     final note = event.$3?['note'] as String? ?? '';
     return InkWell(
+      borderRadius: _windows ? BorderRadius.circular(12) : null,
       onTap: event.$3 == null ? null : () => edit(event.$3),
       child: IntrinsicHeight(
         child: Row(

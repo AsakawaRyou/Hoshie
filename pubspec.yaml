@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 0.9.1+15 
+version: 1.0.0+16
 
 environment:
   sdk: ^3.14.4
@@ -43,8 +43,18 @@ dependencies:
   crypto: 3.0.8
   flutter_secure_storage: 11.2.0
   workmanager: 0.10.10
+  sqflite_common_ffi: ^2.3.7+1
+  sqlite3: 2.9.4
+  archive: ^4.8.0
+  file_selector: ^1.1.0
+  url_launcher: ^6.3.3
+  path: ^1.9.1
+  lpinyin: ^2.0.3
+  local_notifier: ^0.1.6
 
 dev_dependencies:
+  integration_test:
+    sdk: flutter
   flutter_test:
     sdk: flutter
 
@@ -66,6 +76,8 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+  assets:
+    - android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
 
   # To add assets to your application, add an assets section, like this:
   # assets:
@@ -104,3 +116,7 @@ flutter_launcher_icons:
   image_path: "assets/icon/app_icon.png"
   adaptive_icon_background: "#354468"
   adaptive_icon_foreground: "assets/icon/foreground.png"
+  windows:
+    generate: true
+    image_path: "assets/icon/app_icon.png"
+    icon_size: 256

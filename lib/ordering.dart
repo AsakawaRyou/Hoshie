@@ -14,54 +14,13 @@ class OrderSortMenu extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     const labels = ['交稿期限 · 从旧到新', '交稿期限 · 从新到旧', '下单日期 · 从旧到新', '下单日期 · 从新到旧'];
-    PopupMenuItem<int> option(int index) {
-      final selected = index == current;
-      final ink = selected ? colors.primary : colors.onSurfaceVariant;
-      return PopupMenuItem<int>(
-        value: index,
-        padding: const EdgeInsets.symmetric(horizontal: 6),
-        child: Semantics(
-          selected: selected,
-          child: Ink(
-            decoration: BoxDecoration(
-              color: selected ? colors.primary.withAlpha(24) : null,
-              borderRadius: appCorners(14),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-              child: Row(
-                children: [
-                  Icon(
-                    index.isOdd
-                        ? Icons.arrow_downward_rounded
-                        : Icons.arrow_upward_rounded,
-                    size: 18,
-                    color: ink,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      tr(labels[index]),
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: selected ? ink : colors.onSurface,
-                        fontWeight: selected
-                            ? FontWeight.w600
-                            : FontWeight.w400,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  if (selected)
-                    Icon(Icons.check_rounded, size: 20, color: ink)
-                  else
-                    const SizedBox(width: 20),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    }
+    PopupMenuItem<int> option(int index) => _orderMenuItem(
+      context,
+      index,
+      tr(labels[index]),
+      index.isOdd ? Icons.arrow_downward_rounded : Icons.arrow_upward_rounded,
+      index == current,
+    );
 
     return PopupMenuButton<int>(
       icon: const Icon(Icons.sort),
@@ -88,6 +47,54 @@ class OrderSortMenu extends StatelessWidget {
   }
 }
 
+PopupMenuItem<T> _orderMenuItem<T>(
+  BuildContext context,
+  T value,
+  String label,
+  IconData icon,
+  bool selected,
+) {
+  final theme = Theme.of(context);
+  final colors = theme.colorScheme;
+  final ink = selected ? colors.primary : colors.onSurfaceVariant;
+  return PopupMenuItem<T>(
+    value: value,
+    padding: const EdgeInsets.symmetric(horizontal: 6),
+    child: Semantics(
+      selected: selected,
+      child: Ink(
+        decoration: BoxDecoration(
+          color: selected ? colors.primary.withAlpha(24) : null,
+          borderRadius: appCorners(14),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          child: Row(
+            children: [
+              Icon(icon, size: 18, color: ink),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: selected ? ink : colors.onSurface,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (selected)
+                Icon(Icons.check_rounded, size: 20, color: ink)
+              else
+                const SizedBox(width: 20),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 Future<List<RowData>> alphabetical(List<RowData> input) async {
   final rows = input.toList();
   final names = [
@@ -96,9 +103,14 @@ Future<List<RowData>> alphabetical(List<RowData> input) async {
   var keys = names;
   if (names.any((n) => RegExp(r'[\u3400-\u9fff]').hasMatch(n))) {
     try {
-      final native = await documents.invokeListMethod<String>('sortKeys', {
-        'names': names,
-      });
+      final native = Platform.isWindows
+          ? [
+              for (final name in names)
+                PinyinHelper.getPinyinE(name, separator: ''),
+            ]
+          : await documents.invokeListMethod<String>('sortKeys', {
+              'names': names,
+            });
       if (native != null && native.length == names.length) {
         keys = native;
       }

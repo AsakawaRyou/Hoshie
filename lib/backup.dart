@@ -394,7 +394,15 @@ class BackupPage extends StatefulWidget {
 class _BackupPageState extends State<BackupPage> {
   bool busy = false;
   String status = '';
-  Future<void> transfer(bool restore) async {
+  Future<void> _onDrop(String path) async {
+    if (!path.toLowerCase().endsWith('.zip')) {
+      setState(() => status = tr('请拖入一个 ZIP 备份文件。'));
+      return;
+    }
+    await transfer(true, droppedPath: path);
+  }
+
+  Future<void> transfer(bool restore, {String? droppedPath}) async {
     if (busy) {
       return;
     }
@@ -433,12 +441,23 @@ class _BackupPageState extends State<BackupPage> {
           size += bytes;
         }
         requireBackup(size <= 4294967296);
-        args['names'] = files.toList();
-        if (await documents.invokeMethod<bool>('export', args) == true) {
-          status = tr('备份已保存');
+        final names = files.toList();
+        args['names'] = names;
+        final saved = Platform.isWindows
+            ? await saveBackup(temp, folder, names, dateKey(DateTime.now()))
+            : await documents.invokeMethod<bool>('export', args);
+        if (saved == true) {
+          if (_windows && mounted) {
+            _syncMessage(context, tr('备份已保存'));
+          } else {
+            status = tr('备份已保存');
+          }
         }
       } else {
-        if (await documents.invokeMethod<bool>('import', args) != true) {
+        final opened = Platform.isWindows
+            ? await chooseBackup(temp, droppedPath: droppedPath)
+            : await documents.invokeMethod<bool>('import', args);
+        if (opened != true) {
           return;
         }
         final payload =
@@ -567,7 +586,7 @@ class _BackupPageState extends State<BackupPage> {
       }
     }
     if (restored && mounted) {
-      message(context, tr('恢复完成'));
+      _syncMessage(context, tr('恢复完成'));
       Navigator.of(context).popUntil((r) => r.isFirst);
     }
   }
@@ -577,31 +596,42 @@ class _BackupPageState extends State<BackupPage> {
     canPop: !busy,
     child: Scaffold(
       appBar: AppBar(title: Text(tr('备份与恢复'))),
-      body: ListView(
-        children: [
-          if (busy) const LinearProgressIndicator(),
-          ListTile(
-            enabled: !busy,
-            leading: const Icon(Icons.file_upload_outlined),
-            title: Text(tr('导出备份')),
-            subtitle: Text(tr('包含约稿、画师、角色、图片、个人资料和设置。')),
-            onTap: () => transfer(false),
-          ),
-          ListTile(
-            enabled: !busy,
-            leading: const Icon(Icons.file_download_outlined),
-            title: Text(tr('从备份恢复')),
-            subtitle: Text(tr('选择 Hoshie ZIP 文件，核对内容后再恢复。')),
-            onTap: () => transfer(true),
-          ),
-          const Divider(),
-          reportEntry(context, widget.home.db, busy),
-          if (status.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: SelectableText(status),
+      body: _FileDrop(
+        enabled: !busy,
+        onDrop: _onDrop,
+        child: ListView(
+          children: [
+            if (busy && ModalRoute.isCurrentOf(context) == true)
+              const LinearProgressIndicator(),
+            ListTile(
+              enabled: !busy,
+              leading: const Icon(Icons.file_upload_outlined),
+              title: Text(tr('导出备份')),
+              subtitle: Text(tr('包含约稿、画师、角色、图片、个人资料和设置。')),
+              onTap: () => transfer(false),
             ),
-        ],
+            ListTile(
+              enabled: !busy,
+              leading: const Icon(Icons.file_download_outlined),
+              title: Text(tr('从备份恢复')),
+              subtitle: Text(
+                tr(
+                  _windows
+                      ? '点击选择或将 Hoshie ZIP 文件拖到此页面，核对内容后再恢复。'
+                      : '选择 Hoshie ZIP 文件，核对内容后再恢复。',
+                ),
+              ),
+              onTap: () => transfer(true),
+            ),
+            const Divider(),
+            reportEntry(context, widget.home.db, busy),
+            if (status.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: SelectableText(status),
+              ),
+          ],
+        ),
       ),
     ),
   );

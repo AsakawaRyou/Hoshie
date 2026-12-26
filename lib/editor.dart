@@ -1178,6 +1178,7 @@ class _DetailsState extends State<Details> with CloudSyncSurface<Details> {
             children: [
               for (final tag in orderTags(item))
                 InkWell(
+                  borderRadius: _windows ? BorderRadius.circular(12) : null,
                   onTap: () => visit(TagOrders(db, folder, tag)),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8),

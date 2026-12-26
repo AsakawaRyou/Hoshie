@@ -11,6 +11,77 @@ String groupLabel(GroupMode mode) => tr(switch (mode) {
   GroupMode.tag => '按标签',
 });
 
+IconData _groupIcon(GroupMode mode) => switch (mode) {
+  GroupMode.none => Icons.view_agenda_outlined,
+  GroupMode.platform => Icons.apps_rounded,
+  GroupMode.artist => Icons.brush_outlined,
+  GroupMode.character => Icons.people_outline_rounded,
+  GroupMode.license => Icons.verified_user_outlined,
+  GroupMode.tag => Icons.local_offer_outlined,
+};
+
+class OrderGroupMenu extends StatelessWidget {
+  final GroupMode current;
+  final ValueChanged<GroupMode> onSelected;
+  const OrderGroupMenu({
+    required this.current,
+    required this.onSelected,
+    super.key,
+  });
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return PopupMenuButton<GroupMode>(
+      tooltip: groupLabel(current),
+      position: PopupMenuPosition.under,
+      constraints: const BoxConstraints.tightFor(width: 228),
+      color: colors.surfaceContainerLow,
+      surfaceTintColor: Colors.transparent,
+      elevation: 4,
+      borderRadius: appCorners(12),
+      shape: RoundedRectangleBorder(
+        borderRadius: appCorners(20),
+        side: BorderSide(color: colors.outlineVariant.withAlpha(140)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      onSelected: onSelected,
+      itemBuilder: (context) => [
+        for (final mode in GroupMode.values) ...[
+          if (mode == GroupMode.platform)
+            const PopupMenuDivider(height: 12, indent: 18, endIndent: 18),
+          _orderMenuItem(
+            context,
+            mode,
+            groupLabel(mode),
+            _groupIcon(mode),
+            mode == current,
+          ),
+        ],
+      ],
+      child: SizedBox(
+        height: 48,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(_groupIcon(current), size: 18, color: colors.primary),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                groupLabel(current),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelLarge
+                    ?.copyWith(color: colors.primary),
+              ),
+            ),
+            Icon(Icons.expand_more, size: 18, color: colors.primary),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class OrderGroup {
   final Object key;
   final String title;
