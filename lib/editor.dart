@@ -1,9 +1,5 @@
 part of 'main.dart';
 
-void message(BuildContext context, String text) {
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
-}
-
 void dismissEditorKeyboard() {
   FocusManager.instance.primaryFocus?.unfocus();
 }

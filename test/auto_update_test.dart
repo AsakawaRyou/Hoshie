@@ -67,6 +67,12 @@ void main() {
         await tester.pumpAndSettle();
         expect(notice.behavior, SnackBarBehavior.floating);
         expect(notice.shape, isA<RoundedRectangleBorder>());
+        expect(
+          notice.backgroundColor,
+          brightness == Brightness.dark
+              ? theme.colorScheme.surfaceContainer
+              : theme.colorScheme.surfaceContainerHigh,
+        );
         expect(notice.duration, const Duration(seconds: 5));
         final text = tester.widget<Text>(find.text('发现新版本 v1.0.1'));
         for (final color in [text.style!.color!, notice.action!.textColor!]) {

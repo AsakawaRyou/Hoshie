@@ -8,11 +8,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hoshie/main.dart'
-    show Hoshie, Home, Details, OrderCalendar, documents;
+    show Hoshie, Home, Details, OrderCalendar, documents, message;
 import 'package:hoshie/store.dart';
 import 'package:sqflite/sqflite.dart' show Database, Transaction;
 
 class _Db extends Fake implements Database, Transaction {
+  int reads = 0;
+
   @override
   dynamic noSuchMethod(Invocation call) {
     final args = call.positionalArguments;
@@ -20,6 +22,7 @@ class _Db extends Fake implements Database, Transaction {
       return Function.apply(args.first as Function, [this]);
     }
     if (call.memberName == #rawQuery || call.memberName == #query) {
+      reads++;
       return Future<List<RowData>>.value([
         if (args.first == 'options') ...choices,
         if (args.first.toString().startsWith('SELECT * FROM orders'))
@@ -48,6 +51,40 @@ class _Db extends Fake implements Database, Transaction {
 }
 
 void main() {
+  testWidgets('Windows 暗色普通提示使用深色药丸，3 秒后关闭', (tester) async {
+    final previous = initialized;
+    initialized = true;
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    FlutterSecureStorage.setMockInitialValues({'hoshie.autoCheckUpdates': '0'});
+    try {
+      await tester.pumpWidget(
+        Hoshie(_Db(), Directory('.'), ThemeMode.dark.index),
+      );
+      await tester.pumpAndSettle();
+      final home = tester.element(find.byType(Home));
+      final colors = Theme.of(home).colorScheme;
+      message(home, '保存失败');
+      await tester.pumpAndSettle();
+      final pill = find.byKey(const ValueKey('desktop-notice'));
+      final material = tester.widget<Material>(pill);
+      expect(material.shape, isA<StadiumBorder>());
+      expect(material.color, colors.surfaceContainer);
+      expect(
+        tester.widget<Text>(find.text('保存失败')).style?.color,
+        colors.onSurface,
+      );
+      await tester.pump(const Duration(seconds: 2));
+      expect(pill, findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(pill, findsNothing);
+    } finally {
+      await tester.pumpWidget(const SizedBox());
+      initialized = previous;
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
   testWidgets('Windows 宽窗口侧栏和窄窗口底栏切换时保留当前页面', (tester) async {
     final previous = initialized;
     initialized = true;
@@ -57,7 +94,8 @@ void main() {
     try {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1280, 720);
-      await tester.pumpWidget(Hoshie(_Db(), Directory('.'), 0));
+      final db = _Db();
+      await tester.pumpWidget(Hoshie(db, Directory('.'), 0));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('desktop-sidebar')), findsOneWidget);
       expect(
@@ -68,17 +106,12 @@ void main() {
       expect(find.byType(VerticalDivider), findsNothing);
       expect(find.byType(FloatingActionButton), findsNothing);
       expect(find.text('添加约稿'), findsOneWidget);
+      final reads = db.reads;
       await tester.sendKeyEvent(LogicalKeyboardKey.f5);
       await tester.pumpAndSettle();
-      expect(find.textContaining('已刷新'), findsOneWidget);
-      expect(
-        tester
-            .widget<Material>(find.byKey(const ValueKey('desktop-notice')))
-            .shape,
-        isA<StadiumBorder>(),
-      );
-      await tester.pump(const Duration(seconds: 5));
-      await tester.pumpAndSettle();
+      expect(db.reads, greaterThan(reads));
+      expect(find.byKey(const ValueKey('desktop-notice')), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
       tester.view.physicalSize = const Size(860, 620);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('desktop-sidebar')), findsOneWidget);

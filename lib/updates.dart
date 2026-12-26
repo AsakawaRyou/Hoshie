@@ -139,38 +139,14 @@ Future<bool?> _showWindowsUpdate(BuildContext context, String tag) {
 }
 
 SnackBar startupUpdateNotice(ThemeData theme, String tag, VoidCallback onView) {
-  final colors = theme.colorScheme;
-  final label = '${_updateText("new")} $tag';
-  return SnackBar(
-    persist: false,
+  return _floatingNotice(
+    theme,
+    '${_updateText("new")} $tag',
+    icon: Icons.arrow_circle_up_rounded,
     duration: const Duration(seconds: 5),
-    dismissDirection: DismissDirection.vertical,
-    behavior: SnackBarBehavior.floating,
-    elevation: 0,
-    backgroundColor: colors.surfaceContainerHigh,
-    shape: RoundedRectangleBorder(
-      borderRadius: appCorners(18),
-      side: BorderSide(color: colors.outlineVariant),
-    ),
-    actionOverflowThreshold: 0.36,
-    content: Row(
-      children: [
-        Icon(Icons.arrow_circle_up_rounded, color: colors.primary, size: 22),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            label,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: colors.onSurface,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ),
-      ],
-    ),
     action: SnackBarAction(
       label: _updateText('view'),
-      textColor: colors.primary,
+      textColor: theme.colorScheme.primary,
       onPressed: onView,
     ),
   );

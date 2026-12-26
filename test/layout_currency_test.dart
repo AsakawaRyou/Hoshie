@@ -37,9 +37,7 @@ void main() {
     await loadUnits(_UnitsDb('currencies'));
     expect(units['MOP'], 'Custom MOP');
   });
-  testWidgets('Bottom notification lifts the add button until dismissed', (
-    tester,
-  ) async {
+  testWidgets('Android 同步提示悬浮在新增按钮上方，不移动按钮', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: hoshieTheme(Brightness.light),
@@ -57,14 +55,14 @@ void main() {
     final before = tester.getRect(fab);
     message(tester.element(fab), 'Sync complete');
     await tester.pumpAndSettle();
-    final during = tester.getRect(fab);
-    expect(during.top, lessThan(before.top));
-    expect(during.left, before.left);
-    expect(
-      during.bottom,
-      lessThanOrEqualTo(tester.getTopLeft(find.byType(SnackBar)).dy),
-    );
-    ScaffoldMessenger.of(tester.element(fab)).hideCurrentSnackBar();
+    expect(tester.getRect(fab), before);
+    final bar = find.byType(SnackBar);
+    final notice = tester.widget<SnackBar>(bar);
+    expect(notice.behavior, SnackBarBehavior.floating);
+    expect(notice.shape, isA<RoundedRectangleBorder>());
+    expect(notice.duration, const Duration(seconds: 3));
+    expect(tester.getBottomLeft(bar).dy, lessThanOrEqualTo(before.top));
+    await tester.drag(bar, const Offset(0, -110));
     await tester.pumpAndSettle();
     expect(find.text('Sync complete'), findsNothing);
     expect(tester.getRect(fab), before);

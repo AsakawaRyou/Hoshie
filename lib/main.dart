@@ -157,6 +157,69 @@ int get avatarSeed => monochrome
 BorderRadius appCorners(double radius) =>
     BorderRadius.circular(monochrome && radius > 12 ? 12 : radius);
 
+const _noticeDuration = Duration(seconds: 3);
+
+void message(BuildContext context, String text, {bool desktopPill = false}) {
+  final theme = Theme.of(context);
+  final usePill =
+      _windows && (desktopPill || theme.brightness == Brightness.dark);
+  if (usePill) {
+    final shell = context.findAncestorStateOfType<_DesktopShellState>();
+    if (shell != null) {
+      shell.showNotice(text);
+      return;
+    }
+  }
+  final notice = defaultTargetPlatform == TargetPlatform.android || usePill
+      ? _floatingNotice(theme, text)
+      : SnackBar(content: Text(text), duration: _noticeDuration);
+  ScaffoldMessenger.of(context).showSnackBar(notice);
+}
+
+SnackBar _floatingNotice(
+  ThemeData theme,
+  String text, {
+  IconData? icon,
+  SnackBarAction? action,
+  Duration duration = _noticeDuration,
+}) {
+  final colors = theme.colorScheme;
+  final label = Text(
+    text,
+    style: theme.textTheme.bodyMedium?.copyWith(
+      color: colors.onSurface,
+      fontWeight: FontWeight.w500,
+    ),
+  );
+  return SnackBar(
+    persist: false,
+    duration: duration,
+    dismissDirection: DismissDirection.vertical,
+    behavior: SnackBarBehavior.floating,
+    elevation: 0,
+    backgroundColor: theme.brightness == Brightness.dark
+        ? colors.surfaceContainer
+        : colors.surfaceContainerHigh,
+    shape: _windows
+        ? StadiumBorder(side: BorderSide(color: colors.outlineVariant))
+        : RoundedRectangleBorder(
+            borderRadius: appCorners(18),
+            side: BorderSide(color: colors.outlineVariant),
+          ),
+    actionOverflowThreshold: 0.36,
+    content: icon == null
+        ? label
+        : Row(
+            children: [
+              Icon(icon, color: colors.primary, size: 22),
+              const SizedBox(width: 10),
+              Expanded(child: label),
+            ],
+          ),
+    action: action,
+  );
+}
+
 ThemeData hoshieTheme(
   Brightness brightness, {
   int? previewSeed,
@@ -1507,27 +1570,28 @@ class _HomeState extends State<Home>
         !mounted) {
       return false;
     }
-    _pullCloud();
+    _pullCloud(fromShortcut: true);
     return true;
   }
 
-  Future<void> _pullCloud() async {
+  Future<void> _pullCloud({bool fromShortcut = false}) async {
     if (!mounted) return;
+    final silent = fromShortcut && cloudRunner.config == null;
     if (cloudRunner.busy || cloudRunner.checking || !ready) {
-      _syncMessage(context, _c('busy'));
+      if (!silent) _syncMessage(context, _c('busy'));
       return;
     }
     if (_windows &&
         ModalRoute.of(context)?.isCurrent != true &&
         cloudRunner.activeSurface == null) {
-      _syncMessage(context, tr('请返回主页面刷新'));
+      if (!silent) _syncMessage(context, tr('请返回主页面刷新'));
       return;
     }
     if (cloudRunner.config == null) {
       if (!_windows) return;
       await reload();
       await _syncArtists.currentState?.reload();
-      if (mounted) {
+      if (mounted && !silent) {
         _syncMessage(context, '${tr("已刷新")} · ${_c("sync")} · ${_c("off")}');
       }
       return;

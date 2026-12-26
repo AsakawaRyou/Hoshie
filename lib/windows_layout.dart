@@ -375,18 +375,8 @@ Widget _desktopRow(Widget child) => !_windows
         ),
       );
 
-void _syncMessage(BuildContext context, String text) {
-  if (!_windows) {
-    message(context, text);
-    return;
-  }
-  final shell = context.findAncestorStateOfType<_DesktopShellState>();
-  if (shell == null) {
-    message(context, text);
-  } else {
-    shell.showNotice(text);
-  }
-}
+void _syncMessage(BuildContext context, String text) =>
+    message(context, text, desktopPill: true);
 
 bool _showSidebar(BuildContext context) {
   final size = MediaQuery.sizeOf(context);
@@ -418,7 +408,7 @@ class _DesktopShellState extends State<_DesktopShell> {
   void showNotice(String text) {
     _dismiss?.cancel();
     _notice.value = text;
-    _dismiss = Timer(const Duration(seconds: 4), () => _notice.value = null);
+    _dismiss = Timer(_noticeDuration, () => _notice.value = null);
   }
 
   @override
@@ -433,6 +423,7 @@ class _DesktopShellState extends State<_DesktopShell> {
     final rail = widget.enabled && _showSidebar(context);
     final wide = expanded && MediaQuery.sizeOf(context).width >= 1020;
     final colors = Theme.of(context).colorScheme;
+    final dark = colors.brightness == Brightness.dark;
     return _DesktopScope(
       shell: widget,
       expanded: expanded,
@@ -463,8 +454,14 @@ class _DesktopShellState extends State<_DesktopShell> {
                             child: Material(
                               key: const ValueKey('desktop-notice'),
                               elevation: 5,
-                              shape: const StadiumBorder(),
-                              color: colors.inverseSurface,
+                              shape: StadiumBorder(
+                                side: dark
+                                    ? BorderSide(color: colors.outlineVariant)
+                                    : BorderSide.none,
+                              ),
+                              color: dark
+                                  ? colors.surfaceContainer
+                                  : colors.inverseSurface,
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 24,
@@ -479,7 +476,9 @@ class _DesktopShellState extends State<_DesktopShell> {
                                         .textTheme
                                         .bodyMedium
                                         ?.copyWith(
-                                          color: colors.onInverseSurface,
+                                          color: dark
+                                              ? colors.onSurface
+                                              : colors.onInverseSurface,
                                         ),
                                   ),
                                 ),
