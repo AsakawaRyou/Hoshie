@@ -55,6 +55,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(exchangeHours, 0);
     expect(autoExchange, isTrue);
+    expect(find.text('Appearance'), findsOneWidget);
+    await tester.tap(find.text('Minimal monochrome'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+    expect(monochrome, isTrue);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('Appearance'), findsOneWidget);
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+    expect(monochrome, isTrue);
     expect(find.text('Profile'), findsOneWidget);
     expect(find.text('Skip'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Next'), findsOneWidget);
@@ -67,6 +79,7 @@ void main() {
     expect(find.text('H'), findsOneWidget);
   });
   tearDown(() {
+    monochrome = false;
     language = 0;
     exchangeHours = 6;
     autoExchange = true;

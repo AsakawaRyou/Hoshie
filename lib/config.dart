@@ -20,7 +20,7 @@ Widget menu<T extends Object>(
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        CircleAvatar(radius: 5, backgroundColor: displayTint(tone)),
+        CircleAvatar(radius: 5, backgroundColor: Color(tone)),
         const SizedBox(width: 8),
         Flexible(child: label),
       ],
@@ -388,7 +388,8 @@ class StylePage extends StatefulWidget {
   final Database db;
   final int mode;
   final ValueChanged<int> apply;
-  const StylePage(this.db, this.mode, this.apply, {super.key});
+  final VoidCallback? back;
+  const StylePage(this.db, this.mode, this.apply, {this.back, super.key});
   @override
   State<StylePage> createState() => _StylePageState();
 }
@@ -396,11 +397,19 @@ class StylePage extends StatefulWidget {
 class _StylePageState extends State<StylePage> {
   late int selected = widget.mode;
   bool mono = monochrome;
+  bool get first => widget.back != null;
   int color = seed;
   final form = GlobalKey<FormState>();
   bool saving = false;
   Future<void> save() async {
     if (saving || !form.currentState!.validate()) {
+      return;
+    }
+    if (first) {
+      // ProfilePage commits the initial settings and preferences together.
+      monochrome = mono;
+      if (!mono) seed = color;
+      widget.apply(selected);
       return;
     }
     setState(() => saving = true);
@@ -451,7 +460,7 @@ class _StylePageState extends State<StylePage> {
         ? Brightness.light
         : Brightness.dark;
     return _DraftGuard(
-      values: [selected, mono, if (!mono) color],
+      values: first ? const [] : [selected, mono, if (!mono) color],
       busy: saving,
       child: Theme(
         data: hoshieTheme(
@@ -462,13 +471,26 @@ class _StylePageState extends State<StylePage> {
         child: Scaffold(
           appBar: AppBar(
             title: Text(tr('个性化外观')),
+            leading: first ? BackButton(onPressed: widget.back) : null,
             actions: [
-              TextButton(
-                onPressed: saving ? null : save,
-                child: Text(tr('保存')),
-              ),
+              if (!first)
+                TextButton(
+                  onPressed: saving ? null : save,
+                  child: Text(tr('保存')),
+                ),
             ],
           ),
+          bottomNavigationBar: first
+              ? SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: FilledButton(
+                      onPressed: save,
+                      child: Text(tr('下一步')),
+                    ),
+                  ),
+                )
+              : null,
           body: AbsorbPointer(
             absorbing: saving,
             child: Form(
@@ -632,7 +654,7 @@ class _CatalogState extends State<Catalog> with CloudSyncSurface<Catalog> {
                         ? null
                         : CircleAvatar(
                             radius: 5,
-                            backgroundColor: displayTint(o['tint'] as int),
+                            backgroundColor: Color(o['tint'] as int),
                           ),
                     minLeadingWidth: 10,
                     title: widget.group == 'tag'

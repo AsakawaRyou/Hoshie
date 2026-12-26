@@ -98,10 +98,9 @@ Future<void> main() async {
   }
 }
 
-// Keep custom colors in storage so switching back restores the original palette.
-Color displayTint(int value) => monochrome
-    ? HSLColor.fromColor(Color(value)).withSaturation(0).toColor()
-    : Color(value);
+int get avatarSeed => monochrome
+    ? HSLColor.fromColor(Color(seed)).withSaturation(0).toColor().toARGB32()
+    : seed;
 
 BorderRadius appCorners(double radius) =>
     BorderRadius.circular(monochrome && radius > 12 ? 12 : radius);
@@ -137,16 +136,18 @@ ThemeData hoshieTheme(
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: mono ? colors.surface : colors.surfaceContainerLow,
       indicatorColor: mono ? Colors.transparent : colors.secondaryContainer,
-      labelTextStyle: mono
-          ? WidgetStateProperty.resolveWith((states) {
-              final selected = states.contains(WidgetState.selected);
-              return TextStyle(
-                fontSize: 12,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                color: selected ? colors.onSurface : colors.outline,
-              );
-            })
-          : null,
+      labelTextStyle: WidgetStateProperty.resolveWith((states) {
+        final selected = states.contains(WidgetState.selected);
+        return TextStyle(
+          fontSize: 12,
+          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+          color: selected
+              ? colors.onSurface
+              : mono
+              ? colors.outline
+              : colors.onSurfaceVariant,
+        );
+      }),
       iconTheme: mono
           ? WidgetStateProperty.resolveWith(
               (states) => IconThemeData(
@@ -246,6 +247,7 @@ class _HoshieState extends State<Hoshie> {
   late int mode = widget.mode;
   bool chooseLanguage = !initialized;
   bool chooseCloud = false;
+  bool chooseAppearance = false;
   bool chooseProfile = false, chooseExchange = false;
   bool? fxChoice;
   void refreshLanguage() {
@@ -276,17 +278,32 @@ class _HoshieState extends State<Hoshie> {
             widget.folder,
             () => setState(() => chooseCloud = false),
           )
+        : chooseAppearance
+        ? StylePage(
+            widget.db,
+            mode,
+            (value) => setState(() {
+              mode = value;
+              chooseAppearance = false;
+              chooseProfile = true;
+            }),
+            back: () => setState(() {
+              chooseAppearance = false;
+              chooseExchange = true;
+            }),
+          )
         : chooseProfile
         ? ProfilePage(
             widget.db,
             widget.folder,
+            initialMode: mode,
             finish: () => setState(() {
               chooseProfile = false;
               chooseCloud = true;
             }),
             back: () => setState(() {
               chooseProfile = false;
-              chooseExchange = true;
+              chooseAppearance = true;
             }),
           )
         : chooseExchange
@@ -298,7 +315,7 @@ class _HoshieState extends State<Hoshie> {
               autoExchange = enabled;
               exchangeHours = hours;
               chooseExchange = false;
-              chooseProfile = true;
+              chooseAppearance = true;
             }),
           )
         : !initialized
@@ -946,7 +963,7 @@ class _HomeState extends State<Home>
       artists: artistNames,
     )) {
       final closed = folded.contains(group.key);
-      final tint = group.tint == null ? null : displayTint(group.tint!);
+      final tint = group.tint == null ? null : Color(group.tint!);
       final surface = tint == null
           ? colors.surfaceContainerLow
           : Color.alphaBlend(

@@ -1,6 +1,6 @@
 part of 'main.dart';
 
-const _hoshieVersion='0.9.0';
+const _hoshieVersion = '0.9.1';
 
 String displayName(String value) =>
     value.trim().isEmpty ? 'Hoshie' : value.trim();
@@ -13,7 +13,7 @@ Widget profileAvatar(
   double radius = 34,
 }) => avatar(
   folder,
-  {'name': displayName(name), 'avatar': image, 'tint': seed},
+  {'name': displayName(name), 'avatar': image, 'tint': avatarSeed},
   picked: picked,
   radius: radius,
 );
@@ -81,7 +81,15 @@ class ProfilePage extends StatefulWidget {
   final Directory folder;
   final VoidCallback? finish;
   final VoidCallback? back;
-  const ProfilePage(this.db, this.folder, {this.finish, this.back, super.key});
+  final int initialMode;
+  const ProfilePage(
+    this.db,
+    this.folder, {
+    this.finish,
+    this.back,
+    this.initialMode = 0,
+    super.key,
+  });
   @override
   State<ProfilePage> createState() => _ProfilePageState();
 }
@@ -125,6 +133,8 @@ class _ProfilePageState extends State<ProfilePage> {
           for (final e in {
             'autoExchange': autoExchange ? 1 : 0,
             'exchangeHours': exchangeHours,
+            'theme': widget.initialMode,
+            'monochrome': monochrome ? 1 : 0,
           }.entries) {
             await t.insert('settings', {
               'key': e.key,
@@ -253,7 +263,8 @@ class SettingsPage extends StatefulWidget {
   State<SettingsPage> createState() => _SettingsPageState();
 }
 
-class _SettingsPageState extends State<SettingsPage> with CloudSyncSurface<SettingsPage> {
+class _SettingsPageState extends State<SettingsPage>
+    with CloudSyncSurface<SettingsPage> {
   @override
   void onCloudReload() => setState(() {});
 
@@ -277,7 +288,9 @@ class _SettingsPageState extends State<SettingsPage> with CloudSyncSurface<Setti
         children: [
           ListTile(
             title: Text(tr('个性化外观')),
-            subtitle: Text('${styleName(monochrome)} · ${AppearancePicker.labels[mode]}'),
+            subtitle: Text(
+              '${styleName(monochrome)} · ${AppearancePicker.labels[mode]}',
+            ),
             leading: monochrome
                 ? const Icon(Icons.contrast)
                 : CircleAvatar(radius: 12, backgroundColor: Color(seed)),

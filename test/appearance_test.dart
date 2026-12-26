@@ -36,7 +36,7 @@ class _StyleDb extends Fake implements Database, Transaction {
 
 void main() {
   for (final brightness in Brightness.values) {
-    test('黑白主题的背景、文字、选中状态和标签保持灰阶 $brightness', () {
+    test('黑白主题保留标签颜色，界面保持灰阶 $brightness', () {
       monochrome = true;
       addTearDown(() => monochrome = false);
       final theme = hoshieTheme(brightness);
@@ -51,6 +51,8 @@ void main() {
       );
       expect(colors.onPrimary, colors.surface);
       final tag = tagColors(0xff2266ee, brightness);
+      expect(tag.$1.b, greaterThan(tag.$1.r));
+      expect(tag.$2.b, greaterThan(tag.$2.r));
       for (final color in [
         colors.primary,
         colors.secondary,
@@ -61,8 +63,6 @@ void main() {
         colors.onSurfaceVariant,
         colors.secondaryContainer,
         colors.onSecondaryContainer,
-        tag.$1,
-        tag.$2,
       ]) {
         expect(color.r, closeTo(color.g, .001));
         expect(color.g, closeTo(color.b, .001));
@@ -80,6 +80,17 @@ void main() {
   }
 
   for (final mono in [false, true]) {
+    test('底栏选中项加粗 mono=$mono', () {
+      final style = hoshieTheme(
+        Brightness.light,
+        previewMonochrome: mono,
+      ).navigationBarTheme.labelTextStyle!;
+      expect(
+        style.resolve({WidgetState.selected})!.fontWeight,
+        FontWeight.bold,
+      );
+      expect(style.resolve({})!.fontWeight, isNot(FontWeight.bold));
+    });
     testWidgets('小屏日期排序菜单分组、选中和切换 mono=$mono', (tester) async {
       monochrome = mono;
       addTearDown(() => monochrome = false);

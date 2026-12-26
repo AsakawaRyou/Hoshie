@@ -6,7 +6,7 @@ Widget avatar(
   AvatarDraft? picked,
   double radius = 23,
 }) {
-  final tint = displayTint(row['tint'] as int);
+  final tint = Color(row['tint'] as int);
   final name = (row['name'] as String).trim();
   final icon = Text(
     name.isEmpty ? '＋' : name.characters.first,

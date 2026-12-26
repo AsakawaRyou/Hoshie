@@ -2,7 +2,7 @@ part of 'main.dart';
 
 // Keep the chosen hue while separating surface and text lightness.
 (Color, Color) tagColors(int tint, Brightness brightness) {
-  final base = HSLColor.fromColor(displayTint(tint));
+  final base = HSLColor.fromColor(Color(tint));
   final dark = brightness == Brightness.dark;
   final surface = base
       .withSaturation(base.saturation * .55)

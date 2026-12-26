@@ -177,7 +177,7 @@ class _ArtistsPageState extends State<ArtistsPage> {
 
   Widget portrait(RowData r, double radius) => avatar(widget.folder, {
     'avatar': '',
-    'tint': seed,
+    'tint': avatarSeed,
     'name': r['name'],
   }, radius: radius);
   Widget card(RowData r) => Material(

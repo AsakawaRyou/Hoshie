@@ -162,7 +162,7 @@ class OrderCalendar extends StatelessWidget {
                       ),
                     ),
                     SizedBox(
-                      height: 6,
+                      height: 9,
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
@@ -173,13 +173,13 @@ class OrderCalendar extends StatelessWidget {
                           if (items.any((e) => e.artistEvent))
                             Icon(
                               Icons.star,
-                              size: 6,
+                              size: 9,
                               color: active ? c.onPrimary : c.primary,
                             ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 3),
                   ],
                 ),
               ),

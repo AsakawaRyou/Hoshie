@@ -15,7 +15,7 @@ Currently only available on Android. Windows support is planned for a future upd
 - Expense statistics and analysis
 - Custom tags and advanced filtering
 - Local data backup and restore
-- Customizable appearance
+- Customizable appearance (supports Material Design 3 and Minimal monochrome themes)
 - WebDAV and S3 cloud sync support
 - Multi-language support (Simplified Chinese / Traditional Chinese / English / Japanese)
 
