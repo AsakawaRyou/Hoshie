@@ -286,7 +286,7 @@ class Home extends StatefulWidget {
   State<Home> createState() => _HomeState();
 }
 
-class _HomeState extends State<Home> with WidgetsBindingObserver {
+class _HomeState extends State<Home> with WidgetsBindingObserver, CloudSyncSurface<Home> {
   int page = 0, filter = 0;
   GroupMode grouping = GroupMode.none;
   final folded = <Object>{};
@@ -524,7 +524,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   @override
   void dispose() {
-    cloudRunner.timer?.cancel();
+    cloudRunner._detach(this);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

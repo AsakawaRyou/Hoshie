@@ -354,7 +354,13 @@ class CloudPage extends StatefulWidget {
   State<CloudPage> createState() => _CloudPageState();
 }
 
-class _CloudPageState extends State<CloudPage> {
+class _CloudPageState extends State<CloudPage> with CloudSyncSurface<CloudPage> {
+  @override
+  bool get allowsCloudPull => !widget.onboarding && !working && runner.config != null;
+
+  @override
+  void onCloudReload() => setState(() => notice = '');
+
   final runner = cloudRunner;
   final draft = <String, String>{
     'kind': 'WebDAV',
@@ -388,7 +394,7 @@ class _CloudPageState extends State<CloudPage> {
       true;
   Future<void> editConnection() async {
     final current = runner.config;
-    if (working || runner.busy || current == null) {
+    if (working || runner.busy || runner.checking || current == null) {
       return;
     }
     final saved = await Navigator.push<bool>(
@@ -405,7 +411,7 @@ class _CloudPageState extends State<CloudPage> {
   }
 
   Future<void> selectMode(String mode) async {
-    if (working || runner.busy) {
+    if (working || runner.busy || runner.checking) {
       return;
     }
     final current = runner.config ?? draft;
@@ -435,6 +441,7 @@ class _CloudPageState extends State<CloudPage> {
     } finally {
       if (mounted) {
         setState(() => working = false);
+        runner.retryWhenVisible();
       }
     }
   }
@@ -465,7 +472,7 @@ class _CloudPageState extends State<CloudPage> {
   }
 
   Future<void> act(String action, {String? minutes}) async {
-    if (working || runner.busy) {
+    if (working || runner.busy || runner.checking) {
       return;
     }
     setState(() {
@@ -607,6 +614,7 @@ class _CloudPageState extends State<CloudPage> {
     } finally {
       if (mounted) {
         setState(() => working = false);
+        runner.retryWhenVisible();
       }
     }
   }
@@ -641,7 +649,7 @@ class _CloudPageState extends State<CloudPage> {
       final cfg = runner.config ?? draft;
       final first = runner.config == null;
       final migrating = !first && cfg['folder'] != 'hoshie-app-data';
-      final busy = working || runner.busy;
+      final busy = working || runner.busy || runner.checking;
       final s3 = cfg['kind'] == 'S3';
       final style = Theme.of(context).textTheme.bodySmall;
       return PopScope(
@@ -741,7 +749,7 @@ class _CloudPageState extends State<CloudPage> {
                     Padding(
                       padding: const EdgeInsets.only(bottom: 12),
                       child: Text(
-                        _c(notice.isNotEmpty ? notice : runner.status),
+                        _c(runner.status.isNotEmpty ? runner.status : notice),
                       ),
                     ),
                   FilledButton(

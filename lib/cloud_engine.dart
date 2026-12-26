@@ -308,12 +308,17 @@ Future<bool> runCloud(
       ? <String, String>{}
       : _strings(jsonDecode(link['baseline'] as String));
   final compatible = usesCompatibility(config);
-  final head = await remote.read(_indexName);
+  final head = !background && link == null
+      ? await retryIndexRequest(() => remote.read(_indexName))
+      : await remote.read(_indexName);
   if (!compatible && head != null && !strongTag(head.tag)) {
     throw const CloudIssue('etag');
   }
   final editedTarget = config['editedTarget'] == '1';
   if (head == null && (link != null || editedTarget)) {
+    if (!background && !canApply()) {
+      throw const CloudIssue('review');
+    }
     await authorizeIndexRebuild(
       remote,
       background: background,
@@ -366,6 +371,14 @@ Future<bool> runCloud(
     }
   }
 
+  final CloudStorage destination = head == null && !background
+      ? IndexCreationStorage(remote, () async {
+          await guard(db);
+          if (!canApply()) {
+            throw const CloudIssue('changed');
+          }
+        })
+      : remote;
   await guard(db);
   final token = _jsonHash([
     fingerprint,
@@ -446,7 +459,7 @@ Future<bool> runCloud(
             if (id is String && id.isNotEmpty && sent.add(id)) {
               final file = local.files[id]!;
               await putCloudObject(
-                remote,
+                destination,
                 id,
                 await file.readAsBytes(),
                 compatible,
@@ -455,7 +468,7 @@ Future<bool> runCloud(
             }
           }
         }
-        await putCloudObject(remote, hash, bytes, compatible);
+        await putCloudObject(destination, hash, bytes, compatible);
         completed();
       }
       final bytes = utf8.encode(
@@ -484,7 +497,7 @@ Future<bool> runCloud(
           !canApply()) {
         throw const CloudIssue('changed');
       }
-      await publishCloudIndex(remote, _indexName, head, bytes, compatible);
+      await publishCloudIndex(destination, _indexName, head, bytes, compatible);
       completed();
     }
     if (compatible && pull && !push) {
@@ -626,6 +639,45 @@ bool canInitializeCloud({
     ].every((name) => records[name]?.isEmpty == true);
 
 class CloudRunner extends ChangeNotifier {
+  final surfaces = <CloudSyncSurface<StatefulWidget>, ModalRoute<dynamic>>{};
+  _HomeState? _owner;
+  bool _queued = false;
+  bool _scheduled = false;
+
+  BuildContext? get activeSurface {
+    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return null;
+    }
+    for (final entry in surfaces.entries) {
+      if (entry.value.isCurrent && entry.key.mounted && entry.key.allowsCloudPull) {
+        return entry.key.context;
+      }
+    }
+    return null;
+  }
+
+  void _detach(_HomeState home) {
+    if (_owner == home) {
+      timer?.cancel();
+      _owner = null;
+      _queued = false;
+    }
+  }
+
+  void retryWhenVisible() {
+    if (!_queued || _scheduled || checking || busy || paused) {
+      return;
+    }
+    _scheduled = true;
+    Timer.run(() {
+      _scheduled = false;
+      final home = _owner;
+      if (_queued && home != null && home.mounted && activeSurface != null) {
+        tick(home, force: true);
+      }
+    });
+  }
+
   Future<bool> verifyEdit(
     Database db,
     CloudMap original,
@@ -704,6 +756,7 @@ class CloudRunner extends ChangeNotifier {
       indexPhase = '';
       busy = false;
       notifyListeners();
+      retryWhenVisible();
     }
   }
 
@@ -723,6 +776,7 @@ class CloudRunner extends ChangeNotifier {
       indexPhase = '';
       busy = false;
       notifyListeners();
+      retryWhenVisible();
     }
   }
 
@@ -752,6 +806,7 @@ class CloudRunner extends ChangeNotifier {
   }
 
   Future<void> start(_HomeState home) async {
+    _owner = home;
     try {
       config = await _config();
       if (config != null && config?['folder'] != 'hoshie-app-data') {
@@ -783,18 +838,26 @@ class CloudRunner extends ChangeNotifier {
     bool manual = false,
   }) async {
     if (!home.mounted ||
-        busy ||
-        checking ||
         config == null ||
         (paused && !manual) ||
         WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
       return;
     }
+    if (busy || checking) {
+      _queued = _queued || force;
+      return;
+    }
+    final requested = force || _queued;
+    if (activeSurface == null && requested) {
+      _queued = true;
+      return;
+    }
+    _queued = false;
     checking = true;
     try {
       final db = home.widget.db;
       final now = DateTime.now();
-      if (!force && now.isBefore(next)) {
+      if (!requested && now.isBefore(next)) {
         return;
       }
       await statusFrom(db);
@@ -805,13 +868,14 @@ class CloudRunner extends ChangeNotifier {
       final due =
           minutes > 0 &&
           (last == null || now.difference(last!).inMinutes >= minutes);
-      if (!force && !due && pending == 0 && status.isEmpty) {
+      if (!requested && !due && pending == 0 && status.isEmpty) {
         return;
       }
-      bool safe() =>
-          home.mounted &&
-          ModalRoute.of(home.context)?.isCurrent == true &&
-          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+      bool safe() => home.mounted && activeSurface != null;
+      if (!safe()) {
+        _queued = true;
+        return;
+      }
       if (last == null || config?['folder'] != 'hoshie-app-data') {
         status = 'review';
         paused = true;
@@ -827,9 +891,16 @@ class CloudRunner extends ChangeNotifier {
           if (!safe()) {
             return false;
           }
-          return confirmIndexRebuild(home.context);
+          return confirmIndexRebuild(activeSurface!);
         },
       );
+      if (home.mounted) {
+        for (final surface in surfaces.keys.toList()) {
+          if (surface.mounted) {
+            surface.onCloudReload();
+          }
+        }
+      }
       if (changed && home.mounted) {
         home.widget.refreshLanguage();
         await home.reload();
@@ -841,6 +912,11 @@ class CloudRunner extends ChangeNotifier {
       status = 'conflict';
       paused = true;
     } catch (e) {
+      if (e is CloudIssue && e.code == 'review') {
+        // A route or lifecycle change interrupted this foreground pull.
+        _queued = true;
+        return;
+      }
       status = _errorCode(e);
       if (status == 'missing') {
         paused = true;
@@ -851,6 +927,7 @@ class CloudRunner extends ChangeNotifier {
       }
       checking = false;
       notifyListeners();
+      retryWhenVisible();
     }
   }
 
@@ -872,6 +949,7 @@ class CloudRunner extends ChangeNotifier {
       remote.close();
       busy = false;
       notifyListeners();
+      retryWhenVisible();
     }
   }
 
@@ -949,6 +1027,7 @@ class CloudRunner extends ChangeNotifier {
       remote.close();
       busy = false;
       notifyListeners();
+      retryWhenVisible();
     }
   }
 }

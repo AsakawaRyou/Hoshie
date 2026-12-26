@@ -43,9 +43,9 @@ Future<void> authorizeIndexRebuild(
     throw const CloudIssue('changed');
   }
   if (remote is RemoteFiles && !remote.s3) {
-    await remote.ensureRebuildFolder();
+    await retryIndexRequest(remote.ensureRebuildFolder);
   }
-  if (!canApply() || await remote.read(_indexName) != null || !canApply()) {
+  if (!canApply() || await retryIndexRequest(() => remote.read(_indexName)) != null || !canApply()) {
     throw const CloudIssue('changed');
   }
 }
@@ -79,5 +79,29 @@ class CloudPull extends StatelessWidget {
         child: child,
       ),
     );
+  }
+}
+
+// Only explicitly registered, currently visible routes may accept a pull.
+mixin CloudSyncSurface<T extends StatefulWidget> on State<T> {
+  bool get allowsCloudPull => true;
+  void onCloudReload() {}
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != null) {
+      cloudRunner.surfaces[this] = route;
+      if (route.isCurrent) {
+        cloudRunner.retryWhenVisible();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    cloudRunner.surfaces.remove(this);
+    super.dispose();
   }
 }

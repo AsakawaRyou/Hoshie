@@ -253,7 +253,10 @@ class SettingsPage extends StatefulWidget {
   State<SettingsPage> createState() => _SettingsPageState();
 }
 
-class _SettingsPageState extends State<SettingsPage> {
+class _SettingsPageState extends State<SettingsPage> with CloudSyncSurface<SettingsPage> {
+  @override
+  void onCloudReload() => setState(() {});
+
   late int mode = widget.home.mode;
   Future<void> showPage(Widget child) async {
     await Navigator.push(

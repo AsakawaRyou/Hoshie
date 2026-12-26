@@ -147,6 +147,13 @@ class RemoteFiles implements CloudStorage {
       req.add(data);
     }
     final res = await req.close().timeout(const Duration(seconds: 50));
+    if (const {401, 403, 407}.contains(res.statusCode)) {
+      // Do not treat a broken authentication error body as a network failure.
+      try {
+        await res.listen(null, onError: (Object _) {}).cancel();
+      } catch (_) {}
+      throw CloudIssue('HTTP ${res.statusCode}');
+    }
     final bytes = <int>[];
     await for (final part in res.timeout(const Duration(seconds: 30))) {
       if (bytes.length + part.length > 16 * 1024 * 1024) {
@@ -357,4 +364,75 @@ CloudMap mergeIndex(CloudMap base, CloudMap local, CloudMap remote) {
     }
   }
   return output;
+}
+
+bool _temporaryIndexError(Object error) {
+  if (error is CloudIssue) {
+    return const {
+      'HTTP 408', 'HTTP 429', 'HTTP 500', 'HTTP 502', 'HTTP 503', 'HTTP 504',
+    }.contains(error.code);
+  }
+  return error is TimeoutException || error is SocketException ||
+      error is HttpException;
+}
+
+Future<T> retryIndexRequest<T>(
+  Future<T> Function() action, {
+  Future<void> Function(Duration)? wait,
+}) async {
+  const delays = [500, 800, 1000];
+  for (var attempt = 0; ; attempt++) {
+    try {
+      return await action();
+    } catch (e) {
+      if (attempt >= delays.length || !_temporaryIndexError(e)) {
+        rethrow;
+      }
+      final delay = Duration(milliseconds: delays[attempt]);
+      if (wait == null) {
+        await Future<void>.delayed(delay);
+      } else {
+        await wait(delay);
+      }
+    }
+  }
+}
+
+// Only used for an absent index. Never replay a normal index update.
+class IndexCreationStorage implements CloudStorage {
+  final CloudStorage inner;
+  final Future<void> Function() validate;
+  final Future<void> Function(Duration)? wait;
+  IndexCreationStorage(this.inner, this.validate, {this.wait});
+
+  @override
+  Future<CloudFile?> read(String key) =>
+      retryIndexRequest(() => inner.read(key), wait: wait);
+
+  @override
+  Future<void> put(
+    String key,
+    List<int> data, {
+    String? match,
+    bool create = false,
+  }) async {
+    if (match != null) {
+      throw const CloudIssue('race');
+    }
+    var uncertain = false;
+    await retryIndexRequest<void>(() async {
+      if (uncertain) {
+        await validate();
+        final existing = await inner.read(key);
+        if (existing != null) {
+          if (!_sameContent(existing, data)) {
+            throw const CloudIssue('race');
+          }
+          return;
+        }
+      }
+      uncertain = true;
+      await inner.put(key, data, create: create);
+    }, wait: wait);
+  }
 }
