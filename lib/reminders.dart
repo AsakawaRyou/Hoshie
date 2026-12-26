@@ -12,6 +12,7 @@ Future<void> syncEvents(Map<String, List<OrderEvent>> events) async {
           if (e.alert != 'off' && (!e.artistEvent || validDay(e.alert)))
             {
               'day': e.date,
+              'id': e.order['id'],
               'start': e.start,
               'text': e.summary,
               'artistEvent': e.artistEvent,

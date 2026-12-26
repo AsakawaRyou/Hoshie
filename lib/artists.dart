@@ -282,15 +282,12 @@ class _ArtistsPageState extends State<ArtistsPage> {
                 Expanded(
                   key: const ValueKey('artists-body'),
                   child: list.isEmpty
-                      ? CustomScrollView(
-                          slivers: [
-                            SliverFillRemaining(
-                              hasScrollBody: false,
-                              child: Center(
-                                child: Text(
-                                  tr(rows.isEmpty ? '暂无画师' : '没有匹配结果'),
-                                ),
-                              ),
+                      ? ListView(
+                          children: [
+                            directoryEmpty(
+                              context,
+                              tr(rows.isEmpty ? '点击 + 添加画师' : '没有匹配结果'),
+                              Icons.person_add_alt,
                             ),
                           ],
                         )

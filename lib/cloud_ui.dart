@@ -133,10 +133,10 @@ String _c(String k) {
       '端末とクラウドのデータを残し、この端末の認証情報を削除します。',
     ],
     'deferredPull': [
-      '云端有变更，返回主页后继续同步',
-      '雲端有變更，返回首頁後繼續同步',
-      'Cloud changes detected. Return home to finish syncing.',
-      'クラウドに変更があります。ホームに戻ると同期を再開します。',
+      '云端有变更，返回设置或主页后继续同步',
+      '雲端有變更，返回設定或首頁後繼續同步',
+      'Cloud changes detected. Return to Settings or Home to finish syncing.',
+      'クラウドに変更があります。設定またはホームに戻ると同期を再開します。',
     ],
     'review': [
       '请手动同步并核对云端数据',

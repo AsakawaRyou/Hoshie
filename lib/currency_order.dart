@@ -7,8 +7,16 @@ class CurrencyManager extends StatefulWidget {
   State<CurrencyManager> createState() => _CurrencyManagerState();
 }
 
-class _CurrencyManagerState extends State<CurrencyManager> {
-  List<String> codes = units.keys.toList();
+class _CurrencyManagerState extends State<CurrencyManager>
+    with CloudSyncSurface<CurrencyManager> {
+  @override
+  bool get allowsCloudPull => false;
+  @override
+  bool get allowsCloudUpload => !busy;
+
+  List<String> get sortableCodes =>
+      units.keys.where((code) => code != unit).toList();
+  late List<String> codes = sortableCodes;
   bool busy = false;
 
   Future<void> edit([String? code]) async {
@@ -24,65 +32,11 @@ class _CurrencyManagerState extends State<CurrencyManager> {
     if (!mounted || changed == null) {
       return;
     }
-    setState(() => codes = units.keys.toList());
+    setState(() => codes = sortableCodes);
+    // Deletion returns an empty string. Only cancellation returns null.
+    cloudRunner.requestUpload();
     if (code == null && changed.isNotEmpty) {
       message(context, tr('已添加币种 {}', changed));
-    }
-  }
-
-  Future<void> choose(String code) async {
-    if (busy || code == unit) {
-      return;
-    }
-    setState(() => busy = true);
-    try {
-      final approved = await showDialog<bool>(
-        context: context,
-        builder: (dialog) => AlertDialog(
-          scrollable: true,
-          title: Text(tr('切换主要币种？')),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '$unit → $code',
-                style: Theme.of(dialog).textTheme.titleLarge,
-              ),
-              const SizedBox(height: 12),
-              Text(tr('新设置只影响新约稿，已有记录的币种保持不变。')),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialog, false),
-              child: Text(tr('取消')),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialog, true),
-              child: Text(tr('确认切换')),
-            ),
-          ],
-        ),
-      );
-      if (!mounted || approved != true) {
-        return;
-      }
-      final count = await widget.db.update('prefs', {
-        'unit': code,
-      }, where: 'id=1');
-      if (count != 1) {
-        throw StateError('Missing currency preference');
-      }
-      unit = code;
-    } catch (_) {
-      if (mounted) {
-        message(context, tr('保存失败'));
-      }
-    } finally {
-      if (mounted) {
-        setState(() => busy = false);
-      }
     }
   }
 
@@ -98,17 +52,19 @@ class _CurrencyManagerState extends State<CurrencyManager> {
       codes = next;
     });
     try {
+      final ranked = [unit, ...next];
       await widget.db.transaction((t) async {
         await t.delete('currency_order');
-        for (int i = 0; i < next.length; i++) {
-          await t.insert('currency_order', {'code': next[i], 'rank': i});
+        for (int i = 0; i < ranked.length; i++) {
+          await t.insert('currency_order', {'code': ranked[i], 'rank': i});
         }
       });
-      final ordered = {for (final code in next) code: units[code]!};
+      final ordered = {for (final code in ranked) code: units[code]!};
       units
         ..clear()
         ..addAll(ordered);
       hasUnitOrder = true;
+      cloudRunner.requestUpload();
     } catch (_) {
       codes = before;
       if (mounted) {
@@ -123,7 +79,6 @@ class _CurrencyManagerState extends State<CurrencyManager> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return PopScope(
       canPop: !busy,
       child: Scaffold(
@@ -135,67 +90,49 @@ class _CurrencyManagerState extends State<CurrencyManager> {
         ),
         body: SafeArea(
           child: ReorderableListView.builder(
-            header: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
-              child: Text(
-                tr('点选主要币种，拖动右侧手柄排序。更换主要币种仅影响新约稿。'),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
             padding: const EdgeInsets.only(bottom: 100),
             buildDefaultDragHandles: false,
+            header: currencyTile(unit),
             onReorderItem: move,
             itemCount: codes.length,
-            itemBuilder: (_, i) {
-              final code = codes[i];
-              final selected = unit == code;
-              return ListTile(
-                key: ValueKey(code),
-                selected: selected,
-                contentPadding: const EdgeInsets.only(left: 16, right: 8),
-                minLeadingWidth: 0,
-                horizontalTitleGap: 12,
-                leading: Icon(
-                  selected
-                      ? Icons.radio_button_checked
-                      : Icons.radio_button_unchecked,
-                  size: 21,
-                ),
-                title: Text(code),
-                subtitle: Text(
-                  unitLabel(code),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                onTap: busy ? null : () => choose(code),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (!builtinUnits.containsKey(code))
-                      IconButton(
-                        tooltip: tr('编辑'),
-                        icon: const Icon(Icons.edit_outlined, size: 20),
-                        onPressed: busy ? null : () => edit(code),
-                      ),
-                    ReorderableDragStartListener(
-                      index: i,
-                      enabled: !busy,
-                      child: const SizedBox.square(
-                        dimension: 48,
-                        child: Icon(Icons.drag_handle),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
+            itemBuilder: (_, i) => currencyTile(codes[i], index: i),
           ),
         ),
       ),
     );
   }
+
+  Widget currencyTile(String code, {int? index}) => ListTile(
+    key: ValueKey(code),
+    selected: code == unit,
+    contentPadding: const EdgeInsets.only(left: 16, right: 8),
+    title: Text(code),
+    subtitle: Text(
+      unitLabel(code),
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    ),
+    trailing: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (!builtinUnits.containsKey(code))
+          IconButton(
+            tooltip: tr('编辑'),
+            icon: const Icon(Icons.edit_outlined, size: 20),
+            onPressed: busy ? null : () => edit(code),
+          ),
+        if (index != null)
+          ReorderableDragStartListener(
+            index: index,
+            enabled: !busy,
+            child: const SizedBox.square(
+              dimension: 48,
+              child: Icon(Icons.drag_handle),
+            ),
+          ),
+      ],
+    ),
+  );
 }
 
 class PaymentSummary extends StatelessWidget {

@@ -69,7 +69,13 @@ class ArtistOverview extends StatefulWidget {
   State<ArtistOverview> createState() => _ArtistOverviewState();
 }
 
-class _ArtistOverviewState extends State<ArtistOverview> {
+class _ArtistOverviewState extends State<ArtistOverview>
+    with CloudSyncSurface<ArtistOverview> {
+  @override
+  bool get allowsCloudPull => false;
+  @override
+  bool get allowsCloudUpload => true;
+
   late RowData artist = widget.artist;
   List<RowData> rows = [], appointments = [];
   Future<void> event([RowData? item]) async {
@@ -80,6 +86,7 @@ class _ArtistOverviewState extends State<ArtistOverview> {
       ),
     );
     if (mounted && saved == true) {
+      cloudRunner.requestUpload();
       await load();
     }
   }
@@ -152,6 +159,7 @@ class _ArtistOverviewState extends State<ArtistOverview> {
     if (!mounted || saved == null) {
       return;
     }
+    cloudRunner.requestUpload();
     if (saved.isEmpty) {
       Navigator.pop(context);
       return;

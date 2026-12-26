@@ -1,10 +1,13 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hoshie/main.dart'
     show
         ArtistEditor,
+        Home,
+        cloudRunner,
         CharacterPage,
         upgradeContactBackup,
         ArtistsPage,
@@ -77,7 +80,155 @@ class _MemoryArtists extends Fake implements Database, Transaction {
   }
 }
 
+// Stop at the pairing check so tests never contact a real cloud service.
+class _SyncDb extends Fake implements Database, Transaction {
+  final artist = <String, Object?>{
+    'id': 1,
+    'name': 'Mika',
+    'url': '',
+    'contact': '',
+  };
+  int syncChecks = 0;
+  bool linked = false;
+  @override
+  dynamic noSuchMethod(Invocation call) {
+    final args = call.positionalArguments;
+    switch (call.memberName) {
+      case #transaction:
+        return Function.apply(args.first as Function, [this]);
+      case #execute:
+        return Future<void>.value();
+      case #rawQuery:
+        final sql = args.first as String;
+        if (sql.contains('FROM cloud_link')) syncChecks++;
+        return Future<List<RowData>>.value([
+          if (linked && sql.startsWith('SELECT * FROM orders'))
+            {
+              'id': 2,
+              'title': '关联测试',
+              'artist': 'Mika',
+              'stage': '草稿',
+              'platform': 'Skeb',
+              'photo': '',
+              'note': '',
+              'license': '未设置',
+              'currency': 'CNY',
+              'base': 'CNY',
+              'price': 100,
+              'paid': 0,
+              'actual': 0,
+              'scheduled': '',
+              'orderedOn': '',
+              'due': '',
+            },
+          if (linked && sql.contains('FROM order_characters'))
+            {'orderId': 2, 'characterId': 1, 'name': 'Yuki'},
+        ]);
+      case #delete:
+        if (args.first == 'orders') linked = false;
+        return Future<int>.value(1);
+      case #query:
+        return Future<List<RowData>>.value([
+          if (args.first == 'artists') artist,
+        ]);
+      case #update:
+        if (args.first == 'artists') artist.addAll(args[1] as RowData);
+        return Future<int>.value(1);
+      case #insert:
+        return Future<int>.value(1);
+    }
+    return super.noSuchMethod(call);
+  }
+}
+
 void main() {
+  Future<void> openWithSync(
+    WidgetTester tester,
+    _SyncDb db,
+    Widget page,
+  ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    FlutterSecureStorage.setMockInitialValues({'hoshie.autoCheckUpdates': '0'});
+    await tester.pumpWidget(
+      MaterialApp(home: Home(db, Directory('.'), 0, () {}, (_) {})),
+    );
+    await tester.pumpAndSettle();
+    cloudRunner.timer?.cancel();
+    addTearDown(() {
+      cloudRunner.config = null;
+      cloudRunner.paused = false;
+      cloudRunner.status = '';
+      cloudRunner.clearNotices();
+    });
+    Navigator.of(cloudRunner.activeSurface!)
+        .push<void>(MaterialPageRoute(builder: (_) => page));
+    await tester.pumpAndSettle();
+    cloudRunner.config = {
+      'pair': 'test',
+      'minutes': '0',
+      'folder': 'hoshie-app-data',
+    };
+    expect(cloudRunner.uploadSurface, isNotNull);
+    expect(cloudRunner.activeSurface, isNull);
+  }
+
+  testWidgets('角色档案中删除关联约稿后直接同步，保留未保存的角色名称', (tester) async {
+    final db = _SyncDb();
+    final page = CharacterPage(db, Directory('.'), {
+      'id': 1,
+      'name': 'Yuki',
+      'avatar': '',
+      'tint': 0xff123456,
+    });
+    db.linked = true;
+    await tester.binding.setSurfaceSize(const Size(480, 1500));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await openWithSync(tester, db, page);
+    await tester.enterText(find.byType(TextFormField).first, 'Yuki draft');
+    await tester.pumpAndSettle();
+    expect(find.text('Mika · Skeb · 草稿'), findsOneWidget);
+    await tester.tap(find.text('关联测试'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除约稿'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, '删除'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CharacterPage), findsOneWidget);
+    expect(find.text('Yuki draft'), findsOneWidget);
+    expect(find.text('关联测试'), findsNothing);
+    expect(db.syncChecks, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final action in ['编辑画师', '添加事件']) {
+    testWidgets('$action 保存后直接在画师档案发起同步，取消不触发', (tester) async {
+      final db = _SyncDb();
+      await openWithSync(
+        tester,
+        db,
+        ArtistOverview(db, Directory('.'), db.artist),
+      );
+      Future<void> edit() async {
+        final button = find.byTooltip(action);
+        await tester.ensureVisible(button);
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(cloudRunner.uploadSurface, isNull);
+      }
+
+      await edit();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(db.syncChecks, 0);
+      await edit();
+      await tester.enterText(find.byType(TextFormField).first, 'New name');
+      await tester.tap(find.widgetWithText(TextButton, '保存'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ArtistOverview), findsOneWidget);
+      expect(db.syncChecks, 1);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
   Future<void> openEditor(WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(home: ArtistsPage(_MemoryArtists(), Directory('.'))),
@@ -117,6 +268,7 @@ void main() {
     expect(find.byType(ArtistEditor), findsNothing);
   });
   testWidgets('角色没有约稿时不显示分区标题', (tester) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpWidget(
       MaterialApp(
         home: CharacterPage(_MemoryArtists(), Directory('.'), {
@@ -130,6 +282,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('关联约稿'), findsNothing);
     expect(find.text('删除角色'), findsOneWidget);
+    expect(cloudRunner.uploadSurface, isNotNull);
+    expect(cloudRunner.activeSurface, isNull);
     expect(tester.takeException(), isNull);
   });
   test('Older contacts are empty and links survive', () {

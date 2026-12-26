@@ -1005,7 +1005,7 @@ class CloudRunner extends ChangeNotifier {
       paused = true;
     } catch (e) {
       if (e is CloudIssue && e.code == 'review') {
-        // An order detail may upload, but a pull must wait for a safe route.
+        // Do not replace local data underneath an open editor.
         _waitingForPull = true;
         if (uploadSurface != null && activeSurface == null) {
           status = 'deferredPull';

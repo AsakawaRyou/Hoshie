@@ -150,27 +150,12 @@ class Journal extends StatelessWidget {
       });
     return Column(
       children: [
-        for (final i in indices)
-          ListTile(
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(
-              Icons.circle,
-              size: 9,
-              color: Theme.of(context).colorScheme.primary,
-            ),
-            minLeadingWidth: 12,
-            title: Text(events[i].$2),
-            subtitle: Text(
-              [
-                events[i].$1,
-                if ((events[i].$3?['note'] ?? '') != '') events[i].$3!['note'],
-              ].join(' · '),
-            ),
-            trailing: events[i].$3 == null
-                ? null
-                : const Icon(Icons.edit_outlined, size: 16),
-            onTap: events[i].$3 == null ? null : () => edit(events[i].$3),
+        for (final (pos, index) in indices.indexed)
+          _TimelineEntry(
+            events[index],
+            pos == 0,
+            pos == indices.length - 1,
+            edit,
           ),
         Align(
           alignment: Alignment.centerLeft,
@@ -181,6 +166,80 @@ class Journal extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _TimelineEntry extends StatelessWidget {
+  final (String, String, RowData?) event;
+  final bool first, last;
+  final ValueChanged<RowData?> edit;
+  const _TimelineEntry(this.event, this.first, this.last, this.edit);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final note = event.$3?['note'] as String? ?? '';
+    return InkWell(
+      onTap: event.$3 == null ? null : () => edit(event.$3),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 94,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(
+                  event.$1,
+                  textAlign: TextAlign.end,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(
+              width: 32,
+              child: Column(
+                children: [
+                  Container(
+                    height: 16,
+                    width: 2,
+                    color: first ? null : colors.outlineVariant,
+                  ),
+                  Icon(Icons.circle, size: 10, color: colors.primary),
+                  Expanded(
+                    child: Container(
+                      width: 2,
+                      color: last ? null : colors.outlineVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 11),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(event.$2, style: theme.textTheme.titleSmall),
+                    if (note.isNotEmpty)
+                      Text(note, style: theme.textTheme.bodySmall),
+                  ],
+                ),
+              ),
+            ),
+            if (event.$3 != null)
+              const Padding(
+                padding: EdgeInsets.only(top: 12, left: 8),
+                child: Icon(Icons.edit_outlined, size: 16),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

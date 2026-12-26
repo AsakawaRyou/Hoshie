@@ -1088,6 +1088,7 @@ class _DetailsState extends State<Details> with CloudSyncSurface<Details> {
     }
     try {
       await db.delete('orders', where: 'id=?', whereArgs: [item['id']]);
+      cloudRunner.requestUpload();
       if (item['photo'] != '') {
         await discard(folder, item['photo']!);
       }
@@ -1116,15 +1117,21 @@ class _DetailsState extends State<Details> with CloudSyncSurface<Details> {
         ),
       ),
     );
-    Widget line(String title, String value, {VoidCallback? tap}) => ListTile(
+    Widget line(
+      String title,
+      String value, {
+      VoidCallback? tap,
+      String? suffix,
+    }) => ListTile(
       dense: true,
       contentPadding: EdgeInsets.zero,
-      title: Text(tr(title)),
+      title: Text([tr(title), ?suffix].join(' · ')),
       subtitle: Text(value.isEmpty ? tr('未定') : value),
       trailing: tap == null ? null : const Icon(Icons.chevron_right),
       onTap: tap,
     );
     final refunds = recordsOf(item, 'refunds');
+    final delay = completionDelay(item);
     return Scaffold(
       appBar: AppBar(
         title: Text(tr('约稿详情')),
@@ -1133,11 +1140,33 @@ class _DetailsState extends State<Details> with CloudSyncSurface<Details> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 6, 20, 40),
         children: [
-          Text(
-            item['title'] as String,
-            style: theme.textTheme.headlineSmall?.copyWith(
-              fontWeight: FontWeight.w600,
-            ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Expanded(
+                child: Text(
+                  item['title'] as String,
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: MediaQuery.sizeOf(context).width * .45,
+                ),
+                child: Text(
+                  amount(item['currency'], item['price'] as int),
+                  textAlign: TextAlign.end,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: color.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 6),
           Text(
@@ -1222,7 +1251,11 @@ class _DetailsState extends State<Details> with CloudSyncSurface<Details> {
             subtitle: DeadlineText(item),
           ),
           if (kind(item) == '已完成' && validDay(item['completedOn']))
-            line('完成日期', item['completedOn'] as String),
+            line(
+              '完成日期',
+              item['completedOn'] as String,
+              suffix: delay > 0 ? tr('逾期 {} 天', delay) : null,
+            ),
           ExpansionTile(
             tilePadding: EdgeInsets.zero,
             title: Text(tr('进度历史')),

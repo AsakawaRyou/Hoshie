@@ -619,6 +619,14 @@ int unpaidAmount(RowData o) {
   return (o['price'] as int) - (o['paid'] as int);
 }
 
+int completionDelay(RowData row) {
+  if (!validDay(row['due']) || !validDay(row['completedOn'])) return 0;
+  final due = DateTime.parse("${row['due']}T00:00:00Z");
+  final done = DateTime.parse("${row['completedOn']}T00:00:00Z");
+  final days = done.difference(due).inDays;
+  return days > 0 ? days : 0;
+}
+
 int? daysLeft(RowData o, DateTime now) {
   if (kind(o) != '进行中' || !validDay(o['due'])) {
     return null;

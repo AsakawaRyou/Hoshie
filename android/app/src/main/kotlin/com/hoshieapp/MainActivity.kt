@@ -14,6 +14,19 @@ import java.util.zip.ZipOutputStream
 
 // Hoshie documents bridge
 class MainActivity : FlutterActivity() {
+    private var bridge: MethodChannel? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.hasExtra("reminderDay")) bridge?.invokeMethod("reminderTap", null)
+    }
+
+    private fun takeReminder(): Map<String, Any>? {
+        val day = intent.getStringExtra("reminderDay") ?: return null
+        intent.removeExtra("reminderDay")
+        return mapOf("day" to day, "orderId" to intent.getLongExtra("orderId", 0L))
+    }
     private var reportTables: List<*>? = null
     private var reportFormat = ""
     private var pending: MethodChannel.Result? = null
@@ -25,9 +38,11 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "hoshie/documents")
+            .also { bridge = it }
             .setMethodCallHandler { call, result ->
                 try {
                     when (call.method) {
+                        "takeReminder" -> result.success(takeReminder())
                         "events" -> {
                             HoshieReminders(this).events(call.argument<String>("events")!!, call.argument<String>("channel")!!)
                             result.success(null)
@@ -312,15 +327,17 @@ private class HoshieReminders(private val ctx: android.content.Context) {
     }
 
     @Suppress("DEPRECATION")
-    fun post(text: String, id: Int) {
+    fun post(text: String, id: Int, day: String? = null, orderId: Long = 0L) {
         check(allowed())
         ensureChannel()
-        val tap = android.app.PendingIntent.getActivity(ctx, 42,
-            Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        val target = Intent(ctx, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        if (day != null) target.putExtra("reminderDay", day).putExtra("orderId", orderId)
+        val tap = android.app.PendingIntent.getActivity(ctx, id, target,
             android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
         val builder = if (android.os.Build.VERSION.SDK_INT >= 26) android.app.Notification.Builder(ctx, channel)
             else android.app.Notification.Builder(ctx)
-        nm.notify(id, builder.setSmallIcon(android.R.drawable.ic_popup_reminder)
+        nm.notify(if (day == null) null else "hoshie-reminder", id, builder.setSmallIcon(android.R.drawable.ic_popup_reminder)
             .setContentTitle("Hoshie").setContentText(text.lineSequence().first())
             .setStyle(android.app.Notification.BigTextStyle().bigText(text))
             .setContentIntent(tap).setAutoCancel(true).build())
@@ -335,12 +352,16 @@ private class HoshieReminders(private val ctx: android.content.Context) {
         if (!enabled) {
             prefs.edit().remove("next").apply()
             nm.cancel(47191)
+            if (android.os.Build.VERSION.SDK_INT >= 23) {
+                nm.activeNotifications.filter { it.tag == "hoshie-reminder" }
+                    .forEach { nm.cancel(it.tag, it.id) }
+            }
             return
         }
         val rows = org.json.JSONArray(prefs.getString("events", "[]") ?: "[]")
         val now = System.currentTimeMillis()
         var next = Long.MAX_VALUE
-        val lines = mutableListOf<String>()
+        val due = mutableListOf<org.json.JSONObject>()
         val cal = java.util.Calendar.getInstance(java.util.Locale.US)
         val dueDays = leads
         val startDays = readDays("startLeads").ifEmpty { dueDays }
@@ -364,7 +385,7 @@ private class HoshieReminders(private val ctx: android.content.Context) {
                 val at = cal.timeInMillis
                 if (at > now) next = minOf(next, at)
                 else if (deliver && at == previous && now-at < 86400000L) {
-                    lines.add(row.getString("day") + " · " + row.getString("text"))
+                    due.add(row)
                 }
             }
         }
@@ -374,8 +395,16 @@ private class HoshieReminders(private val ctx: android.content.Context) {
             else alarms.set(android.app.AlarmManager.RTC_WAKEUP, next, alarm)
         }
         prefs.edit().putLong("next", if (next == Long.MAX_VALUE) 0L else next).apply()
-        if (lines.isNotEmpty() && allowed()) {
-            try { post(lines.joinToString("\n").take(4000), 47191) } catch (_: SecurityException) {}
+        if (due.isNotEmpty() && allowed()) {
+            for (row in due) {
+                val day = row.getString("day")
+                val artist = row.optBoolean("artistEvent", false)
+                val key = listOf(artist, row.optLong("id"), row.getBoolean("start"), day).hashCode()
+                try {
+                    post((day + " · " + row.getString("text")).take(4000),
+                        key, day, if (artist) 0L else row.optLong("id"))
+                } catch (_: SecurityException) {}
+            }
         }
     }
 }

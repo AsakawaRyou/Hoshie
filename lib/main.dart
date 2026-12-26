@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:async' show Timer;
 
-import 'package:flutter/foundation.dart' show mapEquals;
+import 'package:flutter/foundation.dart' show mapEquals, defaultTargetPlatform;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:workmanager/workmanager.dart'
@@ -256,7 +256,6 @@ class _HoshieState extends State<Hoshie> {
         ? CurrencyPage(
             widget.db,
             () => setState(() => chooseExchange = true),
-            first: true,
             back: () => setState(() => chooseLanguage = true),
           )
         : Home(
@@ -287,8 +286,73 @@ class Home extends StatefulWidget {
   State<Home> createState() => _HomeState();
 }
 
-class _HomeState extends State<Home> with WidgetsBindingObserver, CloudSyncSurface<Home> {
+Widget directoryEmpty(BuildContext context, String text, IconData icon) {
+  final theme = Theme.of(context);
+  return Padding(
+    padding: const EdgeInsets.symmetric(vertical: 52, horizontal: 28),
+    child: Column(
+      children: [
+        Icon(icon, size: 36, color: theme.colorScheme.outline),
+        const SizedBox(height: 14),
+        Text(
+          text,
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+const orderFilters = ['全部', '进行中', '待付款', '已完成', '已取消', '计划中'];
+
+class _HomeState extends State<Home>
+    with WidgetsBindingObserver, CloudSyncSurface<Home> {
   int page = 0, filter = 0;
+  bool _filterChanged = false;
+  final _selectedFilter = GlobalKey();
+  static const _filterKey = 'hoshie.orders.filter';
+  Future<void> _restoreFilter() async {
+    try {
+      final saved = await _vault.read(key: _filterKey);
+      final index = orderFilters.indexOf(saved ?? '');
+      if (!mounted || _filterChanged || index <= 0) return;
+      setState(() => filter = index);
+      _revealFilter();
+    } catch (_) {
+      // Keep the default selection when local preferences are unavailable.
+    }
+  }
+
+  void _revealFilter() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final chip = _selectedFilter.currentContext;
+      if (chip == null) return;
+      final render = chip.findRenderObject();
+      if (render != null && render.attached) {
+        Scrollable.of(chip).position.ensureVisible(render, alignment: .5);
+      }
+    });
+  }
+
+  void _selectFilter(int index) {
+    _filterChanged = true;
+    setState(() {
+      filter = index;
+      folded.clear();
+    });
+    _revealFilter();
+    _sectionWrites = _sectionWrites.then<void>((_) async {
+      try {
+        await _vault.write(key: _filterKey, value: orderFilters[index]);
+      } catch (_) {
+        if (mounted) message(context, tr('保存失败'));
+      }
+    });
+  }
+
   GroupMode grouping = GroupMode.none;
   final folded = <Object>{};
   List<String> artistNames = [];
@@ -395,6 +459,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver, CloudSyncSurfa
 
   int listRevision = 0;
   void showFiltered(OrderFilter f) {
+    _filterChanged = true;
     setState(() {
       query = '';
       filter = 0;
@@ -429,7 +494,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver, CloudSyncSurfa
       setState(() {
         advanced = result;
         if ((result.groups['kind']?.isNotEmpty ?? false) &&
-            [1, 3, 4].contains(filter)) {
+            [1, 3, 4, 5].contains(filter)) {
           filter = 0;
         }
         folded.clear();
@@ -483,13 +548,65 @@ class _HomeState extends State<Home> with WidgetsBindingObserver, CloudSyncSurfa
   }
 
   List<RowData> orders = [], characters = [];
+  final _calendarKey = GlobalKey();
+  final _homeScroll = ScrollController();
+  bool get _hasReminderBridge =>
+      defaultTargetPlatform == TargetPlatform.android;
+  Future<void> _openReminder() async {
+    if (!_hasReminderBridge || !ready || !mounted) return;
+    try {
+      final target = await documents.invokeMapMethod<String, dynamic>(
+        'takeReminder',
+      );
+      if (!mounted || target == null || !validDay(target['day'])) return;
+      final id = target['orderId'];
+      if (id is int && id > 0) {
+        final rows = await readOrders(widget.db);
+        if (!mounted) return;
+        for (final row in rows) {
+          if (row['id'] == id) {
+            details(row);
+            return;
+          }
+        }
+      }
+      // Respect unsaved draft prompts instead of forcibly discarding routes.
+      final nav = Navigator.of(context);
+      nav.popUntil(
+        (route) =>
+            route.isFirst ||
+            route.popDisposition == RoutePopDisposition.doNotPop,
+      );
+      if (!mounted) return;
+      if (_homeScroll.hasClients) _homeScroll.jumpTo(0);
+      setState(() {
+        page = 0;
+        selectedDay = DateTime.parse(target['day'] as String);
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final calendar = _calendarKey.currentContext;
+        if (calendar != null) {
+          Scrollable.ensureVisible(calendar, alignment: .15);
+        }
+      });
+    } catch (_) {
+      if (mounted) message(context, tr('读取失败'));
+    }
+  }
+
   bool ready = false;
   List<String> get names => [tr('首页'), tr('约稿'), tr('角色'), tr('画师'), tr('我的')];
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (_hasReminderBridge) {
+      documents.setMethodCallHandler((call) async {
+        if (call.method == 'reminderTap') await _openReminder();
+      });
+    }
     _restoreSections();
+    _restoreFilter();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _checkAtStartup(context);
@@ -526,6 +643,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver, CloudSyncSurfa
   @override
   void dispose() {
     cloudRunner._detach(this);
+    if (_hasReminderBridge) documents.setMethodCallHandler(null);
+    _homeScroll.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -554,6 +673,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver, CloudSyncSurfa
       return;
     }
     events = combined;
+    final firstLoad = !ready;
     setState(() {
       orders = data;
       characters = people;
@@ -563,6 +683,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver, CloudSyncSurfa
       ordersNewest = prefs['ordersNewest'] == 1;
       sortOrdered = prefs['sortOrdered'] == 1;
     });
+    if (firstLoad && filter > 0) _revealFilter();
+    if (firstLoad) _openReminder();
     try {
       await syncEvents(events);
     } catch (_) {
@@ -625,21 +747,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver, CloudSyncSurfa
           ?.copyWith(fontWeight: FontWeight.w600, color: colors.primary),
     ),
   );
-  Widget empty(String text, IconData icon) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 52, horizontal: 28),
-    child: Column(
-      children: [
-        Icon(icon, size: 36, color: colors.outline),
-        const SizedBox(height: 14),
-        Text(
-          text,
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.bodyMedium
-              ?.copyWith(color: colors.onSurfaceVariant),
-        ),
-      ],
-    ),
-  );
+  Widget empty(String text, IconData icon) =>
+      directoryEmpty(context, text, icon);
   Widget scheduleTile(RowData o, String field) => ListTile(
     leading: SizedBox(
       width: 60,
@@ -659,7 +768,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver, CloudSyncSurfa
           [
             homeArtistLine(o),
             if (field == 'due') displayOption('stage', o['stage']),
-          ].where((v) => v != null && v != '').join(' · '),
+          ].where((v) => v.isNotEmpty).join(' · '),
         ),
         if (field == 'due' && (daysLeft(o, DateTime.now()) ?? 8) <= 7)
           DeadlineText(o, brief: true),
@@ -672,6 +781,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver, CloudSyncSurfa
     final booked = scheduledOrders(orders);
     final unpaid = orders.where((o) => balance(o) > 0).toList();
     return ListView(
+      controller: _homeScroll,
       padding: const EdgeInsets.only(bottom: 100),
       children: [
         panel(
@@ -713,6 +823,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver, CloudSyncSurfa
             }
           },
           () => open(const ReminderPage()),
+          key: _calendarKey,
         ),
         if (booked.isNotEmpty)
           ..._section(
@@ -876,6 +987,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver, CloudSyncSurfa
               balance(o) > 0,
               kind(o) == '已完成',
               kind(o) == '已取消',
+              kind(o) == '计划中',
             ][filter] &&
             [
               o['title'],
@@ -939,10 +1051,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver, CloudSyncSurfa
                 padding: const EdgeInsets.only(left: 16),
                 child: Row(
                   children: [
-                    for (int i = 0; i < 5; i++)
+                    for (int i = 0; i < orderFilters.length; i++)
                       Padding(
                         padding: const EdgeInsets.only(right: 8),
                         child: ChoiceChip(
+                          key: filter == i ? _selectedFilter : null,
                           showCheckmark: false,
                           shape: const StadiumBorder(),
                           side: BorderSide.none,
@@ -953,20 +1066,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver, CloudSyncSurfa
                                 ? colors.onSecondaryContainer
                                 : colors.onSurfaceVariant,
                           ),
-                          label: Text(
-                            [
-                              tr('全部'),
-                              tr('进行中'),
-                              tr('待付款'),
-                              tr('已完成'),
-                              tr('已取消'),
-                            ][i],
-                          ),
+                          label: Text(tr(orderFilters[i])),
                           selected: filter == i,
-                          onSelected: (_) => setState(() {
-                            filter = i;
-                            folded.clear();
-                          }),
+                          onSelected: (_) => _selectFilter(i),
                         ),
                       ),
                   ],

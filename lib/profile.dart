@@ -1,6 +1,6 @@
 part of 'main.dart';
 
-const _hoshieVersion='0.8.9';
+const _hoshieVersion='0.9.0';
 
 String displayName(String value) =>
     value.trim().isEmpty ? 'Hoshie' : value.trim();
@@ -315,6 +315,12 @@ class _SettingsPageState extends State<SettingsPage> with CloudSyncSurface<Setti
             onTap: () => openLink(context, hoshieRepository),
           ),
           ListTile(
+            title: Text(tr('官网')),
+            subtitle: const Text('hoshieapp.com'),
+            trailing: const Icon(Icons.open_in_new),
+            onTap: () => openLink(context, 'https://hoshieapp.com/'),
+          ),
+          ListTile(
             title: Text(_updateText('title')),
             subtitle: const Text('Hoshie v$_hoshieVersion'),
             trailing: const Icon(Icons.chevron_right),
@@ -334,7 +340,11 @@ class OrderSettingsPage extends StatefulWidget {
   State<OrderSettingsPage> createState() => _OrderSettingsPageState();
 }
 
-class _OrderSettingsPageState extends State<OrderSettingsPage> {
+class _OrderSettingsPageState extends State<OrderSettingsPage>
+    with CloudSyncSurface<OrderSettingsPage> {
+  @override
+  void onCloudReload() => setState(() {});
+
   Future<void> showPage(Widget child) async {
     await Navigator.push(
       context,

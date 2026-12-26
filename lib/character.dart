@@ -67,7 +67,14 @@ class CharacterPage extends StatefulWidget {
   State<CharacterPage> createState() => _CharacterPageState();
 }
 
-class _CharacterPageState extends State<CharacterPage> {
+class _CharacterPageState extends State<CharacterPage>
+    with CloudSyncSurface<CharacterPage> {
+  // A linked order can be deleted while the character draft is still open.
+  @override
+  bool get allowsCloudPull => false;
+  @override
+  bool get allowsCloudUpload => widget.item != null && !busy;
+
   static const swatches = [
     0xff526f8b,
     0xffa4777c,
@@ -289,7 +296,10 @@ class _CharacterPageState extends State<CharacterPage> {
                             trailing: const Icon(Icons.chevron_right),
                             title: Text('${o['title']}'),
                             subtitle: Text(
-                              '${o['artist']} · ${displayOption('stage', o['stage'])}',
+                              [
+                                homeArtistLine(o),
+                                displayOption('stage', o['stage']),
+                              ].where((s) => s.isNotEmpty).join(' · '),
                             ),
                           ),
                       ],

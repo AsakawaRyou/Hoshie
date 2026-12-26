@@ -32,6 +32,18 @@ String tr(String key, [Object? value]) {
 String orderCount(int count) =>
     language == 2 && count == 1 ? '1 order' : '$count ${tr('份约稿')}';
 const translations = <String, List<String>>{
+  "确认": ["确认", "確認", "Confirm", "決定"],
+  "点击 + 添加画师": ["点击 + 添加画师", "點擊 + 新增繪師", "Tap + to add an artist", "＋で絵師を追加"],
+  "逾期 {} 天": ["逾期 {} 天", "逾期 {} 天", "{} days late", "{} 日超過"],
+  "官网": ["官网", "官網", "Official website", "公式サイト"],
+  "选择颜色": ["选择颜色", "選擇顏色", "Pick a color", "色を選択"],
+  "色相": ["色相", "色相", "Hue", "色相"],
+  "初始化完成后无法更改主要币种，请谨慎选择。": [
+    "初始化完成后无法更改主要币种，请谨慎选择。",
+    "初始化完成後無法變更主要幣別，請謹慎選擇。",
+    "Choose carefully. You cannot change the main currency after setup.",
+    "初期設定後はメイン通貨を変更できません。慎重に選択してください。",
+  ],
   "切换币种会清空原折合金额，继续吗？": [
     "切换币种会清空原折合金额，继续吗？",
     "切換幣別會清空原換算金額，繼續嗎？",
@@ -374,14 +386,6 @@ const translations = <String, List<String>>{
     "Reminder days (select one or more)",
     "通知日（複数選択可）",
   ],
-  "切换主要币种？": ["切换主要币种？", "切換主要幣別？", "Change main currency?", "メイン通貨を変更しますか？"],
-  "确认切换": ["确认切换", "確認切換", "Change currency", "変更する"],
-  "点选主要币种，拖动右侧手柄排序。更换主要币种仅影响新约稿。": [
-    "点选主要币种，拖动右侧手柄排序。更换主要币种仅影响新约稿。",
-    "點選主要幣別，拖曳右側把手排序。變更主要幣別只影響新委託。",
-    "Tap to set the main currency for new orders. Drag the handles to reorder.",
-    "タップで新しい依頼のメイン通貨を選択し、右のハンドルで並べ替えます。",
-  ],
   "已添加币种 {}": ["已添加币种 {}", "已新增幣別 {}", "Added {}", "{} を追加しました"],
   "币种管理": ["币种管理", "幣別管理", "Manage currencies", "通貨管理"],
   "为减少提醒延迟，建议在系统设置中允许 Hoshie 后台运行和自启动。不同手机的设置名称可能有所不同。": [
@@ -530,18 +534,6 @@ const translations = <String, List<String>>{
   "无法保存": ["无法保存", "無法儲存", "Could not save", "保存できません"],
   "选择主要币种": ["选择主要币种", "選擇主要幣別", "Choose your main currency", "メイン通貨を選択"],
   "主要币种": ["主要币种", "主要幣別", "Main currency", "メイン通貨"],
-  "新约稿会默认使用此币种，之后可以在「我的」中更改。": [
-    "新约稿会默认使用此币种，之后可以在「我的」中更改。",
-    "新委託預設使用此幣別，之後可在「我的」中更改。",
-    "New orders use this currency by default. You can change it later under Me.",
-    "新規依頼で使用する通貨です。後からマイページで変更できます。",
-  ],
-  "新设置只影响新约稿，已有记录的币种保持不变。": [
-    "新设置只影响新约稿，已有记录的币种保持不变。",
-    "此設定只適用於新委託，現有紀錄的幣別不變。",
-    "Only new orders use this currency. Existing orders keep their original currency.",
-    "新しい依頼にのみ適用されます。既存の依頼の通貨は変わりません。",
-  ],
   "开始使用": ["开始使用", "開始使用", "Get started", "はじめる"],
   "个性化外观": ["个性化外观", "個人化外觀", "Appearance", "外観"],
   "显示模式": ["显示模式", "顯示模式", "Display mode", "表示モード"],

@@ -80,6 +80,21 @@ class Palette extends StatefulWidget {
 class _PaletteState extends State<Palette> {
   String hex(int n) => n.toRadixString(16).substring(2).toUpperCase();
   late final controller = TextEditingController(text: hex(widget.value));
+  void select(int value) {
+    controller.text = hex(value);
+    context.findAncestorStateOfType<_DraftGuardState>()?.colorInput(false);
+    widget.changed(value);
+  }
+
+  Future<void> pick() async {
+    FocusScope.of(context).unfocus();
+    final value = await showDialog<int>(
+      context: context,
+      builder: (_) => _ColorPicker(Color(widget.value)),
+    );
+    if (mounted && value != null) select(value);
+  }
+
   @override
   void dispose() {
     controller.dispose();
@@ -105,13 +120,7 @@ class _PaletteState extends State<Palette> {
           ])
             IconButton(
               tooltip: '#${hex(n)}',
-              onPressed: () {
-                controller.text = hex(n);
-                context.findAncestorStateOfType<_DraftGuardState>()?.colorInput(
-                  false,
-                );
-                widget.changed(n);
-              },
+              onPressed: () => select(n),
               icon: CircleAvatar(
                 radius: 15,
                 backgroundColor: Color(n),
@@ -136,7 +145,11 @@ class _PaletteState extends State<Palette> {
           labelText: tr('自定义色值'),
           hintText: '#3ED9FD',
           border: const OutlineInputBorder(),
-          suffixIcon: Icon(Icons.circle, color: Color(widget.value)),
+          suffixIcon: IconButton(
+            tooltip: tr('选择颜色'),
+            onPressed: pick,
+            icon: Icon(Icons.circle, color: Color(widget.value)),
+          ),
         ),
         validator: (v) => valid(v!) ? null : tr('请输入六位十六进制色值'),
         onChanged: (v) {
@@ -155,18 +168,134 @@ class _PaletteState extends State<Palette> {
   bool valid(String v) => RegExp(r'^#?[a-fA-F0-9]{6}$').hasMatch(v.trim());
 }
 
+class _ColorPicker extends StatefulWidget {
+  final Color initial;
+  const _ColorPicker(this.initial);
+  @override
+  State<_ColorPicker> createState() => _ColorPickerState();
+}
+
+class _ColorPickerState extends State<_ColorPicker> {
+  late HSVColor hsv = HSVColor.fromColor(widget.initial);
+  @override
+  Widget build(BuildContext context) {
+    final color = hsv.toColor();
+    final hue = HSVColor.fromAHSV(1, hsv.hue, 1, 1).toColor();
+    return AlertDialog(
+      scrollable: true,
+      title: Text(tr('选择颜色')),
+      content: SizedBox(
+        width: 300,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              height: 174,
+              child: LayoutBuilder(
+                builder: (_, box) {
+                  void update(Offset point) => setState(() {
+                    hsv = hsv
+                        .withSaturation(
+                          (point.dx / box.maxWidth).clamp(0.0, 1.0),
+                        )
+                        .withValue(
+                          (1 - point.dy / box.maxHeight).clamp(0.0, 1.0),
+                        );
+                  });
+                  return GestureDetector(
+                    key: const ValueKey('color-plane'),
+                    onTapDown: (d) => update(d.localPosition),
+                    onPanUpdate: (d) => update(d.localPosition),
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      fit: StackFit.expand,
+                      children: [
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(10),
+                            gradient: LinearGradient(
+                              colors: [Colors.white, hue],
+                            ),
+                          ),
+                        ),
+                        const DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.all(Radius.circular(10)),
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Colors.transparent, Colors.black],
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          left: hsv.saturation * box.maxWidth - 9,
+                          top: (1 - hsv.value) * box.maxHeight - 9,
+                          child: Container(
+                            width: 18,
+                            height: 18,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: color,
+                              border: Border.all(color: Colors.white, width: 2),
+                              boxShadow: const [
+                                BoxShadow(color: Colors.black54, blurRadius: 3),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Text(tr('色相')),
+                Expanded(
+                  child: Slider(
+                    value: hsv.hue,
+                    max: 360,
+                    activeColor: hue,
+                    onChanged: (v) => setState(() => hsv = hsv.withHue(v)),
+                  ),
+                ),
+              ],
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                CircleAvatar(radius: 13, backgroundColor: color),
+                const SizedBox(width: 10),
+                Text(
+                  '#${color.toARGB32().toRadixString(16).substring(2).toUpperCase()}',
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(tr('取消')),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, color.toARGB32()),
+          child: Text(tr('确认')),
+        ),
+      ],
+    );
+  }
+}
+
 class CurrencyPage extends StatefulWidget {
   final Database db;
   final VoidCallback refresh;
-  final bool first;
   final VoidCallback? back;
-  const CurrencyPage(
-    this.db,
-    this.refresh, {
-    this.first = false,
-    this.back,
-    super.key,
-  });
+  const CurrencyPage(this.db, this.refresh, {this.back, super.key});
   @override
   State<CurrencyPage> createState() => _CurrencyPageState();
 }
@@ -193,49 +322,24 @@ class _CurrencyPageState extends State<CurrencyPage> {
     });
   }
 
-  bool saving = false;
-  Future<void> save() async {
-    if (saving) {
-      return;
-    }
-    setState(() => saving = true);
-    try {
-      if (!widget.first) {
-        await widget.db.update('prefs', {'unit': currency}, where: 'id=1');
-      }
-      unit = currency;
-      if (!mounted) {
-        return;
-      }
-      if (widget.first) {
-        widget.refresh();
-      } else {
-        Navigator.pop(context);
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => saving = false);
-        message(context, '${tr('无法保存')} $e');
-      }
-    }
+  void save() {
+    if (initialized) return;
+    unit = currency;
+    widget.refresh();
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      leading: widget.first ? BackButton(onPressed: widget.back) : null,
-      title: Text(widget.first ? tr('选择主要币种') : tr('主要币种')),
+      leading: BackButton(onPressed: widget.back),
+      title: Text(tr('选择主要币种')),
     ),
     body: SafeArea(
       child: Column(
         children: [
           Padding(
             padding: const EdgeInsets.all(16),
-            child: Text(
-              widget.first
-                  ? tr('新约稿会默认使用此币种，之后可以在「我的」中更改。')
-                  : tr('新设置只影响新约稿，已有记录的币种保持不变。'),
-            ),
+            child: Text(tr('初始化完成后无法更改主要币种，请谨慎选择。')),
           ),
           Expanded(
             child: ListView(
@@ -257,9 +361,7 @@ class _CurrencyPageState extends State<CurrencyPage> {
                           ),
                       ],
                     ),
-                    onTap: saving
-                        ? null
-                        : () => setState(() => currency = e.key),
+                    onTap: () => setState(() => currency = e.key),
                   ),
                 ListTile(
                   leading: const Icon(Icons.add),
@@ -273,10 +375,7 @@ class _CurrencyPageState extends State<CurrencyPage> {
             padding: const EdgeInsets.all(16),
             child: SizedBox(
               width: double.infinity,
-              child: FilledButton(
-                onPressed: saving ? null : save,
-                child: Text(widget.first ? tr('下一步') : tr('保存')),
-              ),
+              child: FilledButton(onPressed: save, child: Text(tr('下一步'))),
             ),
           ),
         ],
@@ -390,7 +489,12 @@ class Catalog extends StatefulWidget {
   State<Catalog> createState() => _CatalogState();
 }
 
-class _CatalogState extends State<Catalog> {
+class _CatalogState extends State<Catalog> with CloudSyncSurface<Catalog> {
+  @override
+  bool get allowsCloudPull => false;
+  @override
+  bool get allowsCloudUpload => !saving;
+
   Future<void> edit([RowData? row]) async {
     await Navigator.push(
       context,
@@ -441,6 +545,7 @@ class _CatalogState extends State<Catalog> {
           }
         }
       });
+      cloudRunner.requestUpload();
     } catch (_) {
       choices = before;
       if (mounted) {
@@ -605,6 +710,7 @@ class _OptionEditorState extends State<OptionEditor> {
           }
         }
       });
+      cloudRunner.requestUpload();
       if (mounted) {
         Navigator.pop(context, newId);
       }
