@@ -104,7 +104,7 @@ Color displayTint(int value) => monochrome
     : Color(value);
 
 BorderRadius appCorners(double radius) =>
-    BorderRadius.circular(monochrome ? 6 : radius);
+    BorderRadius.circular(monochrome && radius > 12 ? 12 : radius);
 
 ThemeData hoshieTheme(
   Brightness brightness, {
@@ -114,7 +114,7 @@ ThemeData hoshieTheme(
   final mono = previewMonochrome ?? monochrome;
   final colors = appearanceColors(brightness, previewSeed ?? seed, mono);
   const compact = RoundedRectangleBorder(
-    borderRadius: BorderRadius.all(Radius.circular(6)),
+    borderRadius: BorderRadius.all(Radius.circular(12)),
   );
   return ThemeData(
     useMaterial3: true,
@@ -136,14 +136,23 @@ ThemeData hoshieTheme(
     ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: mono ? colors.surface : colors.surfaceContainerLow,
-      indicatorColor: mono ? colors.primary : colors.secondaryContainer,
-      indicatorShape: mono ? compact : null,
+      indicatorColor: mono ? Colors.transparent : colors.secondaryContainer,
+      labelTextStyle: mono
+          ? WidgetStateProperty.resolveWith((states) {
+              final selected = states.contains(WidgetState.selected);
+              return TextStyle(
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected ? colors.onSurface : colors.outline,
+              );
+            })
+          : null,
       iconTheme: mono
           ? WidgetStateProperty.resolveWith(
               (states) => IconThemeData(
                 color: states.contains(WidgetState.selected)
-                    ? colors.onPrimary
-                    : colors.onSurfaceVariant,
+                    ? colors.onSurface
+                    : colors.outline,
               ),
             )
           : null,
@@ -189,7 +198,7 @@ ThemeData hoshieTheme(
     floatingActionButtonTheme: FloatingActionButtonThemeData(
       foregroundColor: colors.onPrimary,
       backgroundColor: colors.primary,
-      shape: mono ? compact : const CircleBorder(),
+      shape: const CircleBorder(),
       elevation: mono ? 0 : 2,
     ),
   );
@@ -566,25 +575,6 @@ class _HomeState extends State<Home>
         message(context, tr('保存失败'));
       }
     }
-  }
-
-  Widget sortMenu() {
-    final current = (sortOrdered ? 2 : 0) + (ordersNewest ? 1 : 0);
-    const labels = ['交稿期限 · 从旧到新', '交稿期限 · 从新到旧', '下单日期 · 从旧到新', '下单日期 · 从新到旧'];
-    return PopupMenuButton<int>(
-      icon: const Icon(Icons.sort),
-      tooltip: tr('日期排序'),
-      initialValue: current,
-      onSelected: changeSort,
-      itemBuilder: (_) => [
-        for (final i in [1, 0, 3, 2])
-          CheckedPopupMenuItem<int>(
-            checked: i == current,
-            value: i,
-            child: Text(tr(labels[i])),
-          ),
-      ],
-    );
   }
 
   List<RowData> orders = [], characters = [];
@@ -1099,7 +1089,7 @@ class _HomeState extends State<Home>
                           showCheckmark: false,
                           shape: monochrome
                               ? RoundedRectangleBorder(
-                                  borderRadius: appCorners(6),
+                                  borderRadius: appCorners(12),
                                 )
                               : const StadiumBorder(),
                           side: BorderSide.none,
@@ -1121,7 +1111,10 @@ class _HomeState extends State<Home>
             ),
             Padding(
               padding: const EdgeInsets.only(right: 8),
-              child: sortMenu(),
+              child: OrderSortMenu(
+                current: (sortOrdered ? 2 : 0) + (ordersNewest ? 1 : 0),
+                onSelected: changeSort,
+              ),
             ),
           ],
         ),

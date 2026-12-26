@@ -47,7 +47,7 @@ class ThemeStylePicker extends StatelessWidget {
     Widget option(bool minimal) {
       final selected = minimal == mono;
       final preview = appearanceColors(theme.brightness, seed, minimal);
-      final corners = BorderRadius.circular(minimal ? 6 : 16);
+      final corners = BorderRadius.circular(minimal ? 12 : 16);
       Widget line(double width, Color color) => FractionallySizedBox(
         widthFactor: width,
         child: Container(
@@ -86,7 +86,7 @@ class ThemeStylePicker extends StatelessWidget {
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
                         color: preview.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(minimal ? 4 : 12),
+                        borderRadius: BorderRadius.circular(minimal ? 8 : 12),
                       ),
                       child: Row(
                         children: [
@@ -95,9 +95,7 @@ class ThemeStylePicker extends StatelessWidget {
                             height: 26,
                             decoration: BoxDecoration(
                               color: preview.primary,
-                              borderRadius: BorderRadius.circular(
-                                minimal ? 4 : 13,
-                              ),
+                              shape: BoxShape.circle,
                             ),
                             child: Icon(
                               Icons.star_rounded,
@@ -127,6 +125,7 @@ class ThemeStylePicker extends StatelessWidget {
                         child: Text(
                           styleName(minimal),
                           style: theme.textTheme.labelLarge?.copyWith(
+                            fontSize: 13,
                             color: preview.onSurface,
                           ),
                         ),
@@ -151,7 +150,7 @@ class ThemeStylePicker extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, box) {
-        final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        final scale = MediaQuery.textScalerOf(context).scale(13) / 13;
         if (box.maxWidth < 320 * scale) {
           return Column(
             children: [option(false), const SizedBox(height: 10), option(true)],

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hoshie/appearance.dart';
 import 'package:hoshie/main.dart'
-    show StylePage, Palette, hoshieTheme, tagColors;
+    show StylePage, Palette, hoshieTheme, tagColors, OrderSortMenu;
 import 'package:hoshie/store.dart';
 import 'package:sqflite/sqflite.dart' show Database, Transaction;
 
@@ -68,7 +68,52 @@ void main() {
         expect(color.g, closeTo(color.b, .001));
       }
       expect(colors.secondaryContainer, isNot(colors.onSecondaryContainer));
-      expect(theme.navigationBarTheme.indicatorColor, colors.onSurface);
+      expect(theme.navigationBarTheme.indicatorColor, Colors.transparent);
+      expect(theme.floatingActionButtonTheme.shape, isA<CircleBorder>());
+      expect(
+        theme.navigationBarTheme.iconTheme!.resolve({
+          WidgetState.selected,
+        })!.color,
+        colors.onSurface,
+      );
+    });
+  }
+
+  for (final mono in [false, true]) {
+    testWidgets('小屏日期排序菜单分组、选中和切换 mono=$mono', (tester) async {
+      monochrome = mono;
+      addTearDown(() => monochrome = false);
+      await tester.binding.setSurfaceSize(const Size(320, 600));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      int? choice;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: hoshieTheme(mono ? Brightness.dark : Brightness.light),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(1.5)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topRight,
+              child: OrderSortMenu(
+                current: 1,
+                onSelected: (index) => choice = index,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byIcon(Icons.sort));
+      await tester.pumpAndSettle();
+      expect(find.byType(PopupMenuDivider), findsOneWidget);
+      expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.arrow_downward_rounded), findsNWidgets(2));
+      await tester.tap(find.text('下单日期 · 从旧到新'));
+      await tester.pumpAndSettle();
+      expect(choice, 2);
+      expect(tester.takeException(), isNull);
     });
   }
 

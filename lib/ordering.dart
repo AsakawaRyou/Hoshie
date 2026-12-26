@@ -1,5 +1,93 @@
 part of 'main.dart';
 
+class OrderSortMenu extends StatelessWidget {
+  final int current;
+  final ValueChanged<int> onSelected;
+  const OrderSortMenu({
+    super.key,
+    required this.current,
+    required this.onSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    const labels = ['交稿期限 · 从旧到新', '交稿期限 · 从新到旧', '下单日期 · 从旧到新', '下单日期 · 从新到旧'];
+    PopupMenuItem<int> option(int index) {
+      final selected = index == current;
+      final ink = selected ? colors.primary : colors.onSurfaceVariant;
+      return PopupMenuItem<int>(
+        value: index,
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        child: Semantics(
+          selected: selected,
+          child: Ink(
+            decoration: BoxDecoration(
+              color: selected ? colors.primary.withAlpha(24) : null,
+              borderRadius: appCorners(14),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              child: Row(
+                children: [
+                  Icon(
+                    index.isOdd
+                        ? Icons.arrow_downward_rounded
+                        : Icons.arrow_upward_rounded,
+                    size: 18,
+                    color: ink,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      tr(labels[index]),
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: selected ? ink : colors.onSurface,
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  if (selected)
+                    Icon(Icons.check_rounded, size: 20, color: ink)
+                  else
+                    const SizedBox(width: 20),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return PopupMenuButton<int>(
+      icon: const Icon(Icons.sort),
+      tooltip: tr('日期排序'),
+      position: PopupMenuPosition.under,
+      constraints: const BoxConstraints.tightFor(width: 288),
+      color: colors.surfaceContainerLow,
+      surfaceTintColor: Colors.transparent,
+      elevation: 4,
+      shape: RoundedRectangleBorder(
+        borderRadius: appCorners(20),
+        side: BorderSide(color: colors.outlineVariant.withAlpha(140)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      onSelected: onSelected,
+      itemBuilder: (_) => [
+        option(1),
+        option(0),
+        const PopupMenuDivider(height: 12, indent: 18, endIndent: 18),
+        option(3),
+        option(2),
+      ],
+    );
+  }
+}
+
 Future<List<RowData>> alphabetical(List<RowData> input) async {
   final rows = input.toList();
   final names = [
