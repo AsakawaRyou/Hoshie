@@ -2,7 +2,7 @@ part of 'main.dart';
 
 // Keep the chosen hue while separating surface and text lightness.
 (Color, Color) tagColors(int tint, Brightness brightness) {
-  final base = HSLColor.fromColor(Color(tint));
+  final base = HSLColor.fromColor(displayTint(tint));
   final dark = brightness == Brightness.dark;
   final surface = base
       .withSaturation(base.saturation * .55)
@@ -53,7 +53,7 @@ class OrderTagChip extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: surface,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: appCorners(10),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),

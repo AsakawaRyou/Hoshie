@@ -98,10 +98,23 @@ Future<void> main() async {
   }
 }
 
-ThemeData hoshieTheme(Brightness brightness, {int? previewSeed}) {
-  final colors = ColorScheme.fromSeed(
-    seedColor: Color(previewSeed ?? seed),
-    brightness: brightness,
+// Keep custom colors in storage so switching back restores the original palette.
+Color displayTint(int value) => monochrome
+    ? HSLColor.fromColor(Color(value)).withSaturation(0).toColor()
+    : Color(value);
+
+BorderRadius appCorners(double radius) =>
+    BorderRadius.circular(monochrome ? 6 : radius);
+
+ThemeData hoshieTheme(
+  Brightness brightness, {
+  int? previewSeed,
+  bool? previewMonochrome,
+}) {
+  final mono = previewMonochrome ?? monochrome;
+  final colors = appearanceColors(brightness, previewSeed ?? seed, mono);
+  const compact = RoundedRectangleBorder(
+    borderRadius: BorderRadius.all(Radius.circular(6)),
   );
   return ThemeData(
     useMaterial3: true,
@@ -122,13 +135,25 @@ ThemeData hoshieTheme(Brightness brightness, {int? previewSeed}) {
       ),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: colors.surfaceContainerLow,
-      indicatorColor: colors.secondaryContainer,
+      backgroundColor: mono ? colors.surface : colors.surfaceContainerLow,
+      indicatorColor: mono ? colors.primary : colors.secondaryContainer,
+      indicatorShape: mono ? compact : null,
+      iconTheme: mono
+          ? WidgetStateProperty.resolveWith(
+              (states) => IconThemeData(
+                color: states.contains(WidgetState.selected)
+                    ? colors.onPrimary
+                    : colors.onSurfaceVariant,
+              ),
+            )
+          : null,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
     ),
     dividerTheme: DividerThemeData(
-      color: colors.outlineVariant.withAlpha(120),
+      color: mono
+          ? colors.outlineVariant
+          : colors.outlineVariant.withAlpha(120),
       thickness: 1,
     ),
     listTileTheme: ListTileThemeData(
@@ -146,11 +171,26 @@ ThemeData hoshieTheme(Brightness brightness, {int? previewSeed}) {
       ),
     ),
 
+    filledButtonTheme: mono
+        ? FilledButtonThemeData(style: FilledButton.styleFrom(shape: compact))
+        : null,
+    outlinedButtonTheme: mono
+        ? OutlinedButtonThemeData(
+            style: OutlinedButton.styleFrom(shape: compact),
+          )
+        : null,
+    dialogTheme: mono
+        ? const DialogThemeData(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.all(Radius.circular(12)),
+            ),
+          )
+        : null,
     floatingActionButtonTheme: FloatingActionButtonThemeData(
       foregroundColor: colors.onPrimary,
       backgroundColor: colors.primary,
-      shape: const CircleBorder(),
-      elevation: 2,
+      shape: mono ? compact : const CircleBorder(),
+      elevation: mono ? 0 : 2,
     ),
   );
 }
@@ -716,7 +756,7 @@ class _HomeState extends State<Home>
     padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
     child: Material(
       color: colors.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(22),
+      borderRadius: appCorners(22),
       clipBehavior: Clip.antiAlias,
       child: Padding(padding: const EdgeInsets.all(20), child: child),
     ),
@@ -916,7 +956,7 @@ class _HomeState extends State<Home>
       artists: artistNames,
     )) {
       final closed = folded.contains(group.key);
-      final tint = group.tint == null ? null : Color(group.tint!);
+      final tint = group.tint == null ? null : displayTint(group.tint!);
       final surface = tint == null
           ? colors.surfaceContainerLow
           : Color.alphaBlend(
@@ -929,7 +969,7 @@ class _HomeState extends State<Home>
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
         child: Material(
           color: surface,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: appCorners(14),
           clipBehavior: Clip.antiAlias,
           child: ListTile(
             dense: true,
@@ -1057,7 +1097,11 @@ class _HomeState extends State<Home>
                         child: ChoiceChip(
                           key: filter == i ? _selectedFilter : null,
                           showCheckmark: false,
-                          shape: const StadiumBorder(),
+                          shape: monochrome
+                              ? RoundedRectangleBorder(
+                                  borderRadius: appCorners(6),
+                                )
+                              : const StadiumBorder(),
                           side: BorderSide.none,
                           backgroundColor: colors.surfaceContainerLow,
                           selectedColor: colors.secondaryContainer,
@@ -1128,7 +1172,7 @@ class _HomeState extends State<Home>
                             width: (box.maxWidth - 12) / 2,
                             child: Material(
                               color: colors.surfaceContainerLow,
-                              borderRadius: BorderRadius.circular(18),
+                              borderRadius: appCorners(18),
                               clipBehavior: Clip.antiAlias,
                               child: InkWell(
                                 onTap: () => show(c),
@@ -1438,7 +1482,7 @@ class OrderListRow extends StatelessWidget {
                         color: ongoing
                             ? colors.secondaryContainer
                             : colors.surfaceContainer,
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: appCorners(14),
                       ),
                       child: Text(
                         displayOption('stage', o['stage']),

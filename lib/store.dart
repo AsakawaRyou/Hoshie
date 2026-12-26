@@ -384,10 +384,17 @@ Future<void> extend(Database db) async {
 
 String unit = 'CNY';
 int seed = defaultSeed;
+bool monochrome = false;
 bool initialized = false;
 List<RowData> choices = [];
 Future<void> loadConfig(Database db) async {
   await loadUnits(db);
+  final style = await db.query(
+    'settings',
+    where: 'key=?',
+    whereArgs: ['monochrome'],
+  );
+  monochrome = style.isNotEmpty && style.first['value'] == 1;
   final fx = await db.query(
     'settings',
     where: 'key=?',

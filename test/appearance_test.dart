@@ -1,8 +1,152 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hoshie/appearance.dart';
+import 'package:hoshie/main.dart'
+    show StylePage, Palette, hoshieTheme, tagColors;
+import 'package:hoshie/store.dart';
+import 'package:sqflite/sqflite.dart' show Database, Transaction;
+
+class _StyleDb extends Fake implements Database, Transaction {
+  final settings = <String, int>{};
+  @override
+  dynamic noSuchMethod(Invocation call) {
+    final args = call.positionalArguments;
+    switch (call.memberName) {
+      case #transaction:
+        return Function.apply(args.first as Function, [this]);
+      case #insert:
+        final row = args[1] as RowData;
+        settings[row['key'] as String] = row['value'] as int;
+        return Future<int>.value(1);
+      case #delete:
+        settings.remove((call.namedArguments[#whereArgs] as List).single);
+        return Future<int>.value(1);
+      case #query:
+        final key = (call.namedArguments[#whereArgs] as List?)?.first;
+        return Future<List<RowData>>.value([
+          if (args.first == 'settings' && settings.containsKey(key))
+            {'key': key, 'value': settings[key]},
+          if (args.first == 'prefs')
+            {'id': 1, 'unit': 'CNY', 'seed': 0xffab1234},
+        ]);
+    }
+    return super.noSuchMethod(call);
+  }
+}
 
 void main() {
+  for (final brightness in Brightness.values) {
+    test('黑白主题的背景、文字、选中状态和标签保持灰阶 $brightness', () {
+      monochrome = true;
+      addTearDown(() => monochrome = false);
+      final theme = hoshieTheme(brightness);
+      final colors = theme.colorScheme;
+      expect(
+        colors.surface,
+        brightness == Brightness.light ? Colors.white : Colors.black,
+      );
+      expect(
+        colors.onSurface,
+        brightness == Brightness.light ? Colors.black : Colors.white,
+      );
+      expect(colors.onPrimary, colors.surface);
+      final tag = tagColors(0xff2266ee, brightness);
+      for (final color in [
+        colors.primary,
+        colors.secondary,
+        colors.tertiary,
+        colors.error,
+        colors.surfaceContainerLow,
+        colors.surfaceContainer,
+        colors.onSurfaceVariant,
+        colors.secondaryContainer,
+        colors.onSecondaryContainer,
+        tag.$1,
+        tag.$2,
+      ]) {
+        expect(color.r, closeTo(color.g, .001));
+        expect(color.g, closeTo(color.b, .001));
+      }
+      expect(colors.secondaryContainer, isNot(colors.onSecondaryContainer));
+      expect(theme.navigationBarTheme.indicatorColor, colors.onSurface);
+    });
+  }
+
+  testWidgets('默认 MD3，黑白和深浅色可独立预览保存，重启后恢复并保留主题色', (tester) async {
+    final db = _StyleDb();
+    await loadConfig(db);
+    expect(monochrome, isFalse);
+    var mode = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => Navigator.push<void>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => StylePage(db, mode, (v) => mode = v),
+                ),
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<void> tap(String label) async {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    await tap('Open');
+    expect(find.byType(Palette), findsOneWidget);
+    await tap('极简黑白');
+    await tap('暗色');
+    expect(monochrome, isFalse);
+    expect(find.byType(Palette), findsNothing);
+    final preview = Theme.of(tester.element(find.text('显示模式')));
+    expect(preview.colorScheme.surface, Colors.black);
+    await tap('保存');
+    expect(mode, 2);
+    expect(db.settings, {'monochrome': 1, 'theme': 2});
+    monochrome = false;
+    await loadConfig(db);
+    expect(monochrome, isTrue);
+    expect(seed, 0xffab1234);
+    await tap('Open');
+    await tap('Material Design 3');
+    expect(tester.widget<Palette>(find.byType(Palette)).value, 0xffab1234);
+    await tap('保存');
+    expect(mode, 2);
+    expect(db.settings, {'theme': 2});
+    expect(monochrome, isFalse);
+  });
+
+  testWidgets('小屏大字号能预览两种主题', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: MediaQuery(
+              data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+              child: SizedBox(
+                width: 256,
+                child: ThemeStylePicker(
+                  mono: true,
+                  seed: defaultSeed,
+                  onChange: (_) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('极简黑白'), findsOneWidget);
+    expect(find.text('Material Design 3'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
   for (final width in [288.0, 328.0, 380.0]) {
     for (final scale in [1.0, 1.5, 2.0]) {
       testWidgets('外观选项 width=$width scale=$scale', (tester) async {

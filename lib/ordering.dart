@@ -95,11 +95,11 @@ class _SearchBoxState extends State<SearchBox>
           filled: true,
           fillColor: Theme.of(context).colorScheme.surfaceContainerLow,
           border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(28),
+            borderRadius: appCorners(28),
             borderSide: BorderSide.none,
           ),
           focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(28),
+            borderRadius: appCorners(28),
             borderSide: BorderSide(
               color: Theme.of(context).colorScheme.primary,
               width: 1.5,

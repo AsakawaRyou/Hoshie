@@ -16,7 +16,7 @@ class ArtistContactInfo extends StatelessWidget {
     final theme = Theme.of(context);
     return Material(
       color: theme.colorScheme.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: appCorners(18),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -225,7 +225,7 @@ class _ArtistOverviewState extends State<ArtistOverview>
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
             color: theme.colorScheme.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(22),
+            borderRadius: appCorners(22),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

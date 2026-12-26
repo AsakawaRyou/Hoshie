@@ -130,7 +130,7 @@ class OrderCalendar extends StatelessWidget {
           child: Material(
             color: active ? c.primary : Colors.transparent,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: appCorners(16),
               side: today && !active
                   ? BorderSide(color: c.primary)
                   : BorderSide.none,
@@ -317,7 +317,7 @@ class OrderCalendar extends StatelessWidget {
           const SizedBox(height: 8),
           Material(
             color: c.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: appCorners(18),
             clipBehavior: Clip.antiAlias,
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
@@ -484,7 +484,7 @@ class _MonthPageState extends State<MonthPage> {
                                   color: active
                                       ? colors.primary
                                       : colors.surfaceContainerLow,
-                                  borderRadius: BorderRadius.circular(18),
+                                  borderRadius: appCorners(18),
                                   clipBehavior: Clip.antiAlias,
                                   child: InkWell(
                                     key: ValueKey('pick-month-$m'),

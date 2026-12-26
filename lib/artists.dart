@@ -183,7 +183,7 @@ class _ArtistsPageState extends State<ArtistsPage> {
   Widget card(RowData r) => Material(
     key: ValueKey<int>(r['id'] as int),
     color: Theme.of(context).colorScheme.surfaceContainerLow,
-    borderRadius: BorderRadius.circular(18),
+    borderRadius: appCorners(18),
     clipBehavior: Clip.antiAlias,
     child: InkWell(
       onTap: () => showArtist(r),

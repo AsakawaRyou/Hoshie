@@ -20,7 +20,7 @@ Widget menu<T extends Object>(
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        CircleAvatar(radius: 5, backgroundColor: Color(tone)),
+        CircleAvatar(radius: 5, backgroundColor: displayTint(tone)),
         const SizedBox(width: 8),
         Flexible(child: label),
       ],
@@ -395,6 +395,7 @@ class StylePage extends StatefulWidget {
 
 class _StylePageState extends State<StylePage> {
   late int selected = widget.mode;
+  bool mono = monochrome;
   int color = seed;
   final form = GlobalKey<FormState>();
   bool saving = false;
@@ -405,13 +406,30 @@ class _StylePageState extends State<StylePage> {
     setState(() => saving = true);
     try {
       await widget.db.transaction((t) async {
-        await t.update('prefs', {'seed': color}, where: 'id=1');
+        if (!mono && color != seed) {
+          await t.update('prefs', {'seed': color}, where: 'id=1');
+        }
+        if (mono != monochrome) {
+          if (mono) {
+            await t.insert('settings', {
+              'key': 'monochrome',
+              'value': 1,
+            }, conflictAlgorithm: ConflictAlgorithm.replace);
+          } else {
+            await t.delete(
+              'settings',
+              where: 'key=?',
+              whereArgs: ['monochrome'],
+            );
+          }
+        }
         await t.insert('settings', {
           'key': 'theme',
           'value': selected,
         }, conflictAlgorithm: ConflictAlgorithm.replace);
       });
-      seed = color;
+      monochrome = mono;
+      if (!mono) seed = color;
       if (!mounted) {
         return;
       }
@@ -433,10 +451,14 @@ class _StylePageState extends State<StylePage> {
         ? Brightness.light
         : Brightness.dark;
     return _DraftGuard(
-      values: [selected, color],
+      values: [selected, mono, if (!mono) color],
       busy: saving,
       child: Theme(
-        data: hoshieTheme(brightness, previewSeed: color),
+        data: hoshieTheme(
+          brightness,
+          previewSeed: color,
+          previewMonochrome: mono,
+        ),
         child: Scaffold(
           appBar: AppBar(
             title: Text(tr('个性化外观')),
@@ -456,16 +478,32 @@ class _StylePageState extends State<StylePage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    Text(tr('主题风格')),
+                    const SizedBox(height: 12),
+                    ThemeStylePicker(
+                      mono: mono,
+                      seed: color,
+                      onChange: (value) {
+                        FocusScope.of(context).unfocus();
+                        form.currentContext
+                            ?.findAncestorStateOfType<_DraftGuardState>()
+                            ?.colorInput(false);
+                        setState(() => mono = value);
+                      },
+                    ),
+                    const SizedBox(height: 28),
                     Text(tr('显示模式')),
                     const SizedBox(height: 12),
                     AppearancePicker(
                       mode: selected,
                       onChange: (v) => setState(() => selected = v),
                     ),
-                    const SizedBox(height: 28),
-                    Text(tr('应用主题色')),
-                    const SizedBox(height: 10),
-                    Palette(color, (v) => setState(() => color = v)),
+                    if (!mono) ...[
+                      const SizedBox(height: 28),
+                      Text(tr('应用主题色')),
+                      const SizedBox(height: 10),
+                      Palette(color, (v) => setState(() => color = v)),
+                    ],
                   ],
                 ),
               ),
@@ -594,7 +632,7 @@ class _CatalogState extends State<Catalog> with CloudSyncSurface<Catalog> {
                         ? null
                         : CircleAvatar(
                             radius: 5,
-                            backgroundColor: Color(o['tint'] as int),
+                            backgroundColor: displayTint(o['tint'] as int),
                           ),
                     minLeadingWidth: 10,
                     title: widget.group == 'tag'

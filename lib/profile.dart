@@ -277,8 +277,10 @@ class _SettingsPageState extends State<SettingsPage> with CloudSyncSurface<Setti
         children: [
           ListTile(
             title: Text(tr('个性化外观')),
-            subtitle: Text(AppearancePicker.labels[mode]),
-            leading: CircleAvatar(radius: 12, backgroundColor: Color(seed)),
+            subtitle: Text('${styleName(monochrome)} · ${AppearancePicker.labels[mode]}'),
+            leading: monochrome
+                ? const Icon(Icons.contrast)
+                : CircleAvatar(radius: 12, backgroundColor: Color(seed)),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => showPage(
               StylePage(home.db, mode, (n) {

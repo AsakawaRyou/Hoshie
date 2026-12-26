@@ -14,7 +14,7 @@ class DeadlineText extends StatelessWidget {
         ? colors.onSurfaceVariant
         : n < 0
         ? colors.error
-        : n <= 3
+        : n <= 3 && !monochrome
         ? (theme.brightness == Brightness.dark
               ? const Color(0xffffbb72)
               : const Color(0xffa04700))
@@ -475,7 +475,7 @@ class CharacterSummary extends StatelessWidget {
       margin: const EdgeInsets.symmetric(vertical: 14),
       decoration: BoxDecoration(
         color: theme.colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: appCorners(18),
       ),
       child: Column(
         children: [

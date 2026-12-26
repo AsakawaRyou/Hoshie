@@ -29,7 +29,7 @@ Widget _pendingValue(
       hint: title,
       child: InkWell(
         key: const ValueKey('pending-fx-details'),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: appCorners(8),
         onTap: () {
           final overlay =
               Navigator.of(anchor).overlay!.context.findRenderObject()
@@ -81,7 +81,7 @@ Widget _pendingValue(
             ),
             constraints: const BoxConstraints(maxWidth: 320),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: appCorners(16),
             ),
             items: [
               PopupMenuItem<int>(

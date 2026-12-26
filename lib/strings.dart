@@ -32,6 +32,8 @@ String tr(String key, [Object? value]) {
 String orderCount(int count) =>
     language == 2 && count == 1 ? '1 order' : '$count ${tr('份约稿')}';
 const translations = <String, List<String>>{
+  "主题风格": ["主题风格", "主題風格", "Theme style", "テーマスタイル"],
+  "极简黑白": ["极简黑白", "極簡黑白", "Minimal monochrome", "モノクロ"],
   "确认": ["确认", "確認", "Confirm", "決定"],
   "点击 + 添加画师": ["点击 + 添加画师", "點擊 + 新增繪師", "Tap + to add an artist", "＋で絵師を追加"],
   "逾期 {} 天": ["逾期 {} 天", "逾期 {} 天", "{} days late", "{} 日超過"],

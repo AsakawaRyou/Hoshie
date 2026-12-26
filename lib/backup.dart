@@ -233,6 +233,7 @@ Future<void> checkSnapshot(Database db, Snapshot data) async {
     final v = r['value'] as int;
     const limits = {
       'theme': 2,
+      'monochrome': 1,
       'language': 3,
       'ordersNewest': 1,
       'sortOrdered': 1,
