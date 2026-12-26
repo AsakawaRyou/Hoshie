@@ -1,6 +1,21 @@
 part of 'main.dart';
 
 class DeadlineText extends StatelessWidget {
+  // Share the Material reminder palette across all rows in a list.
+  static ({int seed, ColorScheme colors})? _palette;
+  static ColorScheme _reminderColors(ThemeData theme) {
+    if (!monochrome) return theme.colorScheme;
+    final cached = _palette;
+    if (cached != null &&
+        cached.seed == seed &&
+        cached.colors.brightness == theme.brightness) {
+      return cached.colors;
+    }
+    final colors = appearanceColors(theme.brightness, seed, false);
+    _palette = (seed: seed, colors: colors);
+    return colors;
+  }
+
   final RowData order;
   final bool brief;
   const DeadlineText(this.order, {this.brief = false, super.key});
@@ -8,17 +23,16 @@ class DeadlineText extends StatelessWidget {
   Widget build(BuildContext context) {
     final n = daysLeft(order, DateTime.now());
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final urgent = n != null && n <= 7;
     final color = n == null || n > 7
-        ? colors.onSurfaceVariant
+        ? theme.colorScheme.onSurfaceVariant
         : n < 0
-        ? colors.error
-        : n <= 3 && !monochrome
+        ? _reminderColors(theme).error
+        : n <= 3
         ? (theme.brightness == Brightness.dark
               ? const Color(0xffffbb72)
               : const Color(0xffa04700))
-        : colors.primary;
+        : _reminderColors(theme).primary;
     final hint = n == null || n > 7
         ? ''
         : n < 0

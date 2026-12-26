@@ -2,7 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hoshie/appearance.dart';
 import 'package:hoshie/main.dart'
-    show StylePage, Palette, hoshieTheme, tagColors, OrderSortMenu;
+    show
+        StylePage,
+        Palette,
+        hoshieTheme,
+        tagColors,
+        OrderSortMenu,
+        DeadlineText;
 import 'package:hoshie/store.dart';
 import 'package:sqflite/sqflite.dart' show Database, Transaction;
 
@@ -36,6 +42,45 @@ class _StyleDb extends Fake implements Database, Transaction {
 
 void main() {
   for (final brightness in Brightness.values) {
+    testWidgets('交稿安排与约稿列表在黑白主题下保留日期提醒颜色 $brightness', (tester) async {
+      addTearDown(() => monochrome = false);
+      final now = DateTime.now();
+      Future<List<Color?>> colors(bool mono) async {
+        monochrome = mono;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: hoshieTheme(brightness),
+            home: Scaffold(
+              body: Column(
+                children: [
+                  for (final brief in [true, false])
+                    for (final days in [-1, 0, 3, 4, 7])
+                      DeadlineText({
+                        'due': dateKey(
+                          DateTime(now.year, now.month, now.day + days),
+                        ),
+                      }, brief: brief),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        return tester
+            .widgetList<Text>(
+              find.descendant(
+                of: find.byType(DeadlineText),
+                matching: find.byType(Text),
+              ),
+            )
+            .map((text) => text.style?.color)
+            .toList();
+      }
+
+      final material = await colors(false);
+      expect(material.toSet(), hasLength(3));
+      expect(await colors(true), material);
+    });
     test('黑白主题保留标签颜色，界面保持灰阶 $brightness', () {
       monochrome = true;
       addTearDown(() => monochrome = false);
