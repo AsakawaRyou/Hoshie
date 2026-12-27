@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hoshie/main.dart' show ArtistContactInfo, hoshieTheme, message;
+import 'package:hoshie/main.dart'
+    show ArtistContactInfo, hoshieTheme, message, startupUpdateNotice;
 import 'package:hoshie/store.dart';
 import 'package:sqflite/sqflite.dart' show Database;
 
@@ -37,7 +38,7 @@ void main() {
     await loadUnits(_UnitsDb('currencies'));
     expect(units['MOP'], 'Custom MOP');
   });
-  testWidgets('Android 同步提示悬浮在新增按钮上方，不移动按钮', (tester) async {
+  testWidgets('Android 圆角提示在底栏上方，新增按钮自动上移并复位', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: hoshieTheme(Brightness.light),
@@ -55,16 +56,30 @@ void main() {
     final before = tester.getRect(fab);
     message(tester.element(fab), 'Sync complete');
     await tester.pumpAndSettle();
-    expect(tester.getRect(fab), before);
     final bar = find.byType(SnackBar);
     final notice = tester.widget<SnackBar>(bar);
-    expect(notice.behavior, SnackBarBehavior.floating);
-    expect(notice.shape, isA<RoundedRectangleBorder>());
+    expect((notice.content as Material).shape, isA<RoundedRectangleBorder>());
     expect(notice.duration, const Duration(seconds: 3));
-    expect(tester.getBottomLeft(bar).dy, lessThanOrEqualTo(before.top));
+    final surface = tester.getRect(find.byWidget(notice.content));
+    expect(
+      surface.bottom,
+      tester.getSize(find.byType(Scaffold)).height - 80 - 12,
+    );
+    expect(tester.getRect(fab).bottom, lessThan(surface.top));
+    expect(tester.getRect(fab).left, before.left);
     await tester.drag(bar, const Offset(0, -110));
     await tester.pumpAndSettle();
     expect(find.text('Sync complete'), findsNothing);
+    expect(tester.getRect(fab), before);
+    final context = tester.element(fab);
+    final update = startupUpdateNotice(Theme.of(context), 'v1.0.1', () {});
+    ScaffoldMessenger.of(context).showSnackBar(update);
+    await tester.pumpAndSettle();
+    final updateRect = tester.getRect(find.byWidget(update.content));
+    expect(updateRect.bottom, surface.bottom);
+    expect(tester.getRect(fab).bottom, lessThan(updateRect.top));
+    await tester.tap(find.text('查看更新'));
+    await tester.pumpAndSettle();
     expect(tester.getRect(fab), before);
   });
   testWidgets('Show only supplied artist details', (tester) async {

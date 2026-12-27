@@ -191,32 +191,61 @@ SnackBar _floatingNotice(
       fontWeight: FontWeight.w500,
     ),
   );
+  final background = theme.brightness == Brightness.dark
+      ? colors.surfaceContainer
+      : colors.surfaceContainerHigh;
+  final side = BorderSide(color: colors.outlineVariant);
+  final content = icon == null
+      ? label
+      : Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: colors.primary, size: 22),
+            const SizedBox(width: 10),
+            Flexible(child: label),
+          ],
+        );
+  if (_windows) {
+    return SnackBar(
+      duration: duration,
+      dismissDirection: DismissDirection.vertical,
+      behavior: SnackBarBehavior.floating,
+      elevation: 0,
+      backgroundColor: background,
+      shape: StadiumBorder(side: side),
+      content: content,
+      action: action,
+    );
+  }
+  // A fixed host lets Scaffold lift the FAB by the measured notice height.
+  // Draw the inset, rounded surface inside it to keep the floating appearance.
   return SnackBar(
     persist: false,
     duration: duration,
     dismissDirection: DismissDirection.vertical,
-    behavior: SnackBarBehavior.floating,
+    behavior: SnackBarBehavior.fixed,
     elevation: 0,
-    backgroundColor: theme.brightness == Brightness.dark
-        ? colors.surfaceContainer
-        : colors.surfaceContainerHigh,
-    shape: _windows
-        ? StadiumBorder(side: BorderSide(color: colors.outlineVariant))
-        : RoundedRectangleBorder(
-            borderRadius: appCorners(18),
-            side: BorderSide(color: colors.outlineVariant),
-          ),
-    actionOverflowThreshold: 0.36,
-    content: icon == null
-        ? label
-        : Row(
-            children: [
-              Icon(icon, color: colors.primary, size: 22),
-              const SizedBox(width: 10),
-              Expanded(child: label),
-            ],
-          ),
-    action: action,
+    backgroundColor: Colors.transparent,
+    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+    content: Material(
+      color: background,
+      shape: RoundedRectangleBorder(borderRadius: appCorners(18), side: side),
+      child: Padding(
+        padding: EdgeInsets.only(left: 16, right: action == null ? 16 : 8),
+        child: OverflowBar(
+          alignment: MainAxisAlignment.spaceBetween,
+          overflowAlignment: OverflowBarAlignment.end,
+          spacing: 8,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              child: content,
+            ),
+            ?action,
+          ],
+        ),
+      ),
+    ),
   );
 }
 

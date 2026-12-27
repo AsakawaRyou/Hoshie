@@ -65,19 +65,22 @@ void main() {
         ScaffoldMessenger.of(tester.element(find.byType(Scaffold)))
             .showSnackBar(notice);
         await tester.pumpAndSettle();
-        expect(notice.behavior, SnackBarBehavior.floating);
-        expect(notice.shape, isA<RoundedRectangleBorder>());
+        final surface = notice.content as Material;
+        expect(surface.shape, isA<RoundedRectangleBorder>());
         expect(
-          notice.backgroundColor,
+          surface.color,
           brightness == Brightness.dark
               ? theme.colorScheme.surfaceContainer
               : theme.colorScheme.surfaceContainerHigh,
         );
         expect(notice.duration, const Duration(seconds: 5));
         final text = tester.widget<Text>(find.text('发现新版本 v1.0.1'));
-        for (final color in [text.style!.color!, notice.action!.textColor!]) {
+        final action = tester.widget<SnackBarAction>(
+          find.byType(SnackBarAction),
+        );
+        for (final color in [text.style!.color!, action.textColor!]) {
           final fg = color.computeLuminance() + 0.05;
-          final bg = notice.backgroundColor!.computeLuminance() + 0.05;
+          final bg = surface.color!.computeLuminance() + 0.05;
           final contrast = fg > bg ? fg / bg : bg / fg;
           expect(contrast, greaterThanOrEqualTo(4.5));
         }
