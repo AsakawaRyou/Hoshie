@@ -32,6 +32,16 @@ String tr(String key, [Object? value]) {
 String orderCount(int count) =>
     language == 2 && count == 1 ? '1 order' : '$count ${tr('份约稿')}';
 const translations = <String, List<String>>{
+  "字体": ["字体", "字型", "Font", "フォント"],
+  "自定义字体": ["自定义字体", "自訂字型", "Custom font", "カスタムフォント"],
+  "选择字体文件": ["选择字体文件", "選擇字型檔", "Choose font file", "フォントファイルを選択"],
+  "若选择的自定义字体文件被更改路径、被移除或因其他情况导致无法访问时将使用系统默认字体": [
+    "若选择的自定义字体文件被更改路径、被移除或因其他情况导致无法访问时将使用系统默认字体",
+    "若所選的自訂字型檔路徑變更、檔案遭移除或因其他原因無法存取，將使用系統預設字型",
+    "If the selected font file is moved, removed, or otherwise inaccessible, the system default font will be used.",
+    "選択したフォントファイルが移動、削除された場合や、その他の理由でアクセスできない場合は、システムの既定のフォントが使用されます。",
+  ],
+  "无法加载字体": ["无法加载字体", "無法載入字型", "Could not load font", "フォントを読み込めません"],
   "主题风格": ["主题风格", "主題風格", "Theme style", "テーマスタイル"],
   "极简黑白": ["极简黑白", "極簡黑白", "Minimal monochrome", "モノクロ"],
   "确认": ["确认", "確認", "Confirm", "決定"],

@@ -1,6 +1,6 @@
 part of 'main.dart';
 
-const _hoshieVersion = '1.0.1';
+const _hoshieVersion = '1.0.2';
 
 String displayName(String value) =>
     value.trim().isEmpty ? 'Hoshie' : value.trim();

@@ -57,11 +57,17 @@ void main() {
     final picture = File(p.join(work.path, 'images', '头像.img'));
     await picture.create(recursive: true);
     await picture.writeAsString('image');
+    final original = File(p.join(work.path, 'database', 'windows-font.txt'));
+    await original.writeAsString(r'C:\Fonts\自定义.ttf');
     await settings.select(true);
     expect(settings.current.path, work.path);
     await database.writeAsString('last edit');
     final portable = start();
     expect((await portable.resolve()).path, media.path);
+    expect(await original.exists(), isFalse);
+    final font = File(p.join(media.path, 'database', 'windows-font.txt'));
+    expect(await font.readAsString(), r'C:\Fonts\自定义.ttf');
+    await font.writeAsString(r'D:\Fonts\new.otf');
     expect(
       await File(p.join(media.path, 'database', 'hoshie.db')).readAsString(),
       'last edit',
@@ -80,6 +86,11 @@ void main() {
     expect((await start().resolve()).path, work.path);
     expect(await database.readAsString(), 'last edit');
     expect(await picture.readAsString(), 'image');
+    expect(
+      await File(p.join(work.path, 'database', 'windows-font.txt'))
+          .readAsString(),
+      r'D:\Fonts\new.otf',
+    );
   });
   test('Windows 切换可撤销，遇到目标目录冲突不覆盖', () async {
     final choice = WindowsStorageChoice(work, media);

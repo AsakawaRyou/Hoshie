@@ -58,7 +58,19 @@ void main() {
     await tester.pumpAndSettle();
     final bar = find.byType(SnackBar);
     final notice = tester.widget<SnackBar>(bar);
-    expect((notice.content as Material).shape, isA<RoundedRectangleBorder>());
+    expect(
+      tester
+          .widget<Material>(
+            find
+                .descendant(
+                  of: find.byWidget(notice.content),
+                  matching: find.byType(Material),
+                )
+                .first,
+          )
+          .shape,
+      isA<RoundedRectangleBorder>(),
+    );
     expect(notice.duration, const Duration(seconds: 3));
     final surface = tester.getRect(find.byWidget(notice.content));
     expect(

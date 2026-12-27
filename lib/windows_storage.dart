@@ -12,15 +12,19 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart'
     show createDatabaseFactoryFfi;
 import 'package:sqlite3/open.dart';
 
+import 'windows_font.dart';
+
 // Switch only before SQLite opens. A pending choice never redirects a live
 // connection or a sync operation to a different image directory.
 class WindowsStorageChoice {
   final Directory roaming, portable;
+  WindowsFont font = WindowsFont.system;
   WindowsStorageChoice(this.roaming, this.portable);
   bool inProgram = false;
   bool? pending;
   bool failed = false;
   Directory get current => inProgram ? portable : roaming;
+  Directory get fontDirectory => _dir(current, 'database');
   Directory get other => inProgram ? roaming : portable;
   File get _state => File(p.join(roaming.path, 'storage-location.txt'));
   Directory _dir(Directory root, String name) =>

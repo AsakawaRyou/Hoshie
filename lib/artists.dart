@@ -165,6 +165,32 @@ class _ArtistsPageState extends State<ArtistsPage> {
     }
   }
 
+  Future<void> _refreshAfterMenu() async {
+    widget.onChanged?.call();
+    await reload();
+  }
+
+  Future<void> _editArtist(RowData row) async {
+    final saved = await Navigator.push<String>(
+      context,
+      MaterialPageRoute<String>(builder: (_) => ArtistEditor(widget.db, row)),
+    );
+    if (!mounted || saved == null) return;
+    cloudRunner.requestUpload();
+    await _refreshAfterMenu();
+  }
+
+  Widget _menu(RowData row, Widget child) => _itemMenu(
+    context,
+    widget.db,
+    widget.folder,
+    _ItemKind.artist,
+    row,
+    edit: () => _editArtist(row),
+    refresh: _refreshAfterMenu,
+    child: child,
+  );
+
   Future<void> addArtist() async {
     FocusScope.of(context).unfocus();
     final saved = await Navigator.push<String>(
@@ -221,7 +247,10 @@ class _ArtistsPageState extends State<ArtistsPage> {
     return ListTile(
       key: ValueKey<int>(row['id'] as int),
       leading: portrait(row, 23),
-      contentPadding: EdgeInsets.symmetric(horizontal: _windows ? 10 : 20, vertical: 5),
+      contentPadding: EdgeInsets.symmetric(
+        horizontal: _windows ? 10 : 20,
+        vertical: 5,
+      ),
 
       title: Text(
         row['name'] as String,
@@ -316,7 +345,10 @@ class _ArtistsPageState extends State<ArtistsPage> {
                                       if (col > 0) const SizedBox(width: 12),
                                       Expanded(
                                         child: row * columns + col < list.length
-                                            ? card(list[row * columns + col])
+                                            ? _menu(
+                                                list[row * columns + col],
+                                                card(list[row * columns + col]),
+                                              )
                                             : const SizedBox.shrink(),
                                       ),
                                     ],
@@ -330,7 +362,8 @@ class _ArtistsPageState extends State<ArtistsPage> {
                           key: ValueKey(query),
                           padding: const EdgeInsets.only(bottom: 96),
                           itemCount: list.length,
-                          itemBuilder: (_, i) => _desktopRow(tile(list[i])),
+                          itemBuilder: (_, i) =>
+                              _menu(list[i], _desktopRow(tile(list[i]))),
                         ),
                 ),
               ],
@@ -366,12 +399,7 @@ class _ArtistEditorState extends State<ArtistEditor> {
       message(context, tr('请填写有效的主页链接'));
       return;
     }
-    if (remove &&
-        !await confirm(
-          context,
-          tr('删除“{}”？', old!['name']),
-          tr('删除档案及画师事件，原约稿保留画师名。'),
-        )) {
+    if (remove && !await _confirmRemoval(context, _ItemKind.artist, old!)) {
       return;
     }
     if (!mounted) {

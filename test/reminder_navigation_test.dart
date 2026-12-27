@@ -4,11 +4,23 @@ import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, kSecondaryMouseButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hoshie/main.dart'
-    show Hoshie, Home, Details, OrderCalendar, documents, message;
+    show
+        Hoshie,
+        Home,
+        Details,
+        OrderCalendar,
+        documents,
+        message,
+        cloudRunner,
+        Editor,
+        CharacterPage,
+        ArtistEditor;
 import 'package:hoshie/store.dart';
 import 'package:sqflite/sqflite.dart' show Database, Transaction;
 
@@ -50,7 +62,189 @@ class _Db extends Fake implements Database, Transaction {
   }
 }
 
+class _MenuDb extends _Db {
+  _MenuDb(this.grid);
+  final bool grid;
+  final deleted = <String>[];
+  int syncChecks = 0;
+
+  @override
+  dynamic noSuchMethod(Invocation call) {
+    final args = call.positionalArguments;
+    if (call.memberName == #execute) return Future<void>.value();
+    if (call.memberName == #update && args.first == 'characters') {
+      return Future<int>.value(1);
+    }
+    if (call.memberName == #delete) {
+      deleted.add(args.first as String);
+      return Future<int>.value(1);
+    }
+    if (call.memberName == #query || call.memberName == #rawQuery) {
+      final sql = args.first.toString();
+      if (sql.contains('FROM cloud_link')) syncChecks++;
+      if (sql == 'settings' && grid) {
+        return Future<List<RowData>>.value([
+          for (final key in ['artistGrid', 'characterGrid'])
+            {'key': key, 'value': 1},
+        ]);
+      }
+      if (sql == 'characters') {
+        return Future<List<RowData>>.value([
+          if (!deleted.contains('characters'))
+            {'id': 4, 'name': '角色甲', 'avatar': '', 'tint': 0xff445566},
+        ]);
+      }
+      if (sql.contains('FROM artists a')) {
+        return Future<List<RowData>>.value([
+          if (!deleted.contains('artists'))
+            {
+              'id': 8,
+              'name': '画师甲',
+              'url': '',
+              'contact': '',
+              'ordersCount': 0,
+              'base': null,
+            },
+        ]);
+      }
+      if (sql.startsWith('SELECT * FROM orders') &&
+          deleted.contains('orders')) {
+        return Future<List<RowData>>.value([]);
+      }
+    }
+    return super.noSuchMethod(call);
+  }
+}
+
 void main() {
+  Future<_MenuDb> openWithSync(WidgetTester tester) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    FlutterSecureStorage.setMockInitialValues({'hoshie.autoCheckUpdates': '0'});
+    final db = _MenuDb(false);
+    await tester.pumpWidget(
+      MaterialApp(home: Home(db, Directory('.'), 0, () {}, (_) {})),
+    );
+    await tester.pumpAndSettle();
+    cloudRunner.timer?.cancel();
+    final next = cloudRunner.next;
+    addTearDown(() {
+      cloudRunner.config = null;
+      cloudRunner.paused = false;
+      cloudRunner.status = '';
+      cloudRunner.next = next;
+      cloudRunner.clearNotices();
+    });
+    cloudRunner.config = {
+      'pair': 'test',
+      'minutes': '0',
+      'folder': 'hoshie-app-data',
+    };
+    return db;
+  }
+
+  testWidgets('角色快捷编辑取消后不请求同步，保存后立即请求同步', (tester) async {
+    final db = await openWithSync(tester);
+    await tester.tap(find.byIcon(Icons.people_outline));
+    await tester.pumpAndSettle();
+    for (final saved in [false, true]) {
+      await tester.longPress(find.text('角色甲'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('编辑'));
+      await tester.pumpAndSettle();
+      if (saved) {
+        await tester.enterText(find.byType(TextFormField).first, '角色乙');
+        await tester.tap(find.text('保存'));
+      } else {
+        await tester.pageBack();
+      }
+      await tester.pumpAndSettle();
+      expect(find.byType(CharacterPage), findsNothing);
+      expect(db.syncChecks, saved ? 1 : 0);
+    }
+  });
+
+  testWidgets('约稿快捷编辑仅在保存成功后立即请求同步', (tester) async {
+    final db = await openWithSync(tester);
+    await tester.tap(find.byIcon(Icons.assignment_outlined));
+    await tester.pumpAndSettle();
+    for (final saved in [false, true]) {
+      await tester.longPress(find.text('星空'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('编辑'));
+      await tester.pumpAndSettle();
+      final editor = tester.element(find.byType(Editor));
+      Navigator.of(editor).pop(saved ? true : null);
+      await tester.pumpAndSettle();
+      expect(db.syncChecks, saved ? 1 : 0);
+    }
+  });
+
+  for (final windows in [true, false]) {
+    for (final grid in [true, false]) {
+      testWidgets('约稿角色画师菜单 编辑与确认删除 Windows=$windows grid=$grid', (
+        tester,
+      ) async {
+        FlutterSecureStorage.setMockInitialValues({
+          'hoshie.autoCheckUpdates': '0',
+        });
+        debugDefaultTargetPlatformOverride = windows
+            ? TargetPlatform.windows
+            : TargetPlatform.android;
+        try {
+          tester.view.devicePixelRatio = 1;
+          tester.view.physicalSize = const Size(500, 850);
+          final db = _MenuDb(grid);
+          await tester.pumpWidget(
+            MaterialApp(home: Home(db, Directory('.'), 0, () {}, (_) {})),
+          );
+          await tester.pumpAndSettle();
+          for (final (icon, label, editor, table) in [
+            (Icons.assignment_outlined, '星空', Editor, 'orders'),
+            (Icons.people_outline, '角色甲', CharacterPage, 'characters'),
+            (Icons.brush_outlined, '画师甲', ArtistEditor, 'artists'),
+          ]) {
+            await tester.tap(find.byIcon(icon));
+            await tester.pumpAndSettle();
+            Future<void> menu() async {
+              if (windows) {
+                await tester.tap(
+                  find.text(label),
+                  kind: PointerDeviceKind.mouse,
+                  buttons: kSecondaryMouseButton,
+                );
+              } else {
+                await tester.longPress(find.text(label));
+              }
+              await tester.pumpAndSettle();
+              expect(find.text('编辑'), findsOneWidget);
+              expect(find.text('删除'), findsOneWidget);
+            }
+
+            await menu();
+            await tester.tap(find.text('编辑'));
+            await tester.pumpAndSettle();
+            expect(find.byType(editor), findsOneWidget);
+            await tester.pageBack();
+            await tester.pumpAndSettle();
+            await menu();
+            await tester.tap(find.text('删除'));
+            await tester.pumpAndSettle();
+            expect(find.byType(AlertDialog), findsOneWidget);
+            expect(db.deleted, isNot(contains(table)));
+            await tester.tap(find.text('删除'));
+            await tester.pumpAndSettle();
+            expect(db.deleted, contains(table));
+            expect(find.text(label), findsNothing);
+          }
+        } finally {
+          await tester.pumpWidget(const SizedBox());
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+          debugDefaultTargetPlatformOverride = null;
+        }
+      });
+    }
+  }
   testWidgets('Windows 暗色普通提示使用深色药丸，3 秒后关闭', (tester) async {
     final previous = initialized;
     initialized = true;

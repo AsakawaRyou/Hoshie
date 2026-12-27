@@ -160,11 +160,7 @@ class _CharacterPageState extends State<CharacterPage>
       return;
     }
     if (remove &&
-        !await confirm(
-          context,
-          tr('删除角色“{}”？', widget.item!['name']),
-          tr('头像和角色档案将被删除。已有约稿会解除角色关联，稿件、图片和金额都会保留。'),
-        )) {
+        !await _confirmRemoval(context, _ItemKind.character, widget.item!)) {
       return;
     }
     if (!mounted) {
@@ -201,6 +197,7 @@ class _CharacterPageState extends State<CharacterPage>
       if (old != null && old != '' && (remove || old != data['avatar'])) {
         await discard(widget.folder, old);
       }
+      if (id != null) cloudRunner.requestUpload();
       if (mounted) {
         Navigator.pop(context, added);
       }

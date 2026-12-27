@@ -27,6 +27,7 @@ import 'package:lpinyin/lpinyin.dart' show PinyinHelper;
 import 'package:url_launcher/url_launcher.dart';
 
 import 'windows_storage.dart';
+import 'windows_font.dart';
 import 'windows_report.dart';
 
 import 'package:local_notifier/local_notifier.dart';
@@ -60,6 +61,7 @@ part 'windows_reminders.dart';
 part 'windows_layout.dart';
 part 'order_alarm.dart';
 part 'editor.dart';
+part 'item_menu.dart';
 part 'finance.dart';
 part 'config.dart';
 part 'character.dart';
@@ -102,6 +104,7 @@ Future<void> main() async {
 Future<Widget> launchHoshie(WindowsStorageChoice? storage) async {
   if (storage != null) {
     final root = await storage.resolve();
+    storage.font = await WindowsFont.restore(storage.fontDirectory);
     if (!await storage.hasDatabase) {
       language = initialLanguage(
         WidgetsBinding.instance.platformDispatcher.locale,
@@ -217,6 +220,7 @@ SnackBar _floatingNotice(
       action: action,
     );
   }
+  final swipeKey = UniqueKey();
   // A fixed host lets Scaffold lift the FAB by the measured notice height.
   // Draw the inset, rounded surface inside it to keep the floating appearance.
   return SnackBar(
@@ -227,22 +231,34 @@ SnackBar _floatingNotice(
     elevation: 0,
     backgroundColor: Colors.transparent,
     padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-    content: Material(
-      color: background,
-      shape: RoundedRectangleBorder(borderRadius: appCorners(18), side: side),
-      child: Padding(
-        padding: EdgeInsets.only(left: 16, right: action == null ? 16 : 8),
-        child: OverflowBar(
-          alignment: MainAxisAlignment.spaceBetween,
-          overflowAlignment: OverflowBarAlignment.end,
-          spacing: 8,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              child: content,
+    content: Builder(
+      builder: (context) => Dismissible(
+        key: swipeKey,
+        resizeDuration: null,
+        onDismissed: (_) =>
+            ScaffoldMessenger.of(context)
+                .removeCurrentSnackBar(reason: SnackBarClosedReason.swipe),
+        child: Material(
+          color: background,
+          shape: RoundedRectangleBorder(
+            borderRadius: appCorners(18),
+            side: side,
+          ),
+          child: Padding(
+            padding: EdgeInsets.only(left: 16, right: action == null ? 16 : 8),
+            child: OverflowBar(
+              alignment: MainAxisAlignment.spaceBetween,
+              overflowAlignment: OverflowBarAlignment.end,
+              spacing: 8,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  child: content,
+                ),
+                ?action,
+              ],
             ),
-            ?action,
-          ],
+          ),
         ),
       ),
     ),
@@ -253,13 +269,18 @@ ThemeData hoshieTheme(
   Brightness brightness, {
   int? previewSeed,
   bool? previewMonochrome,
+  WindowsFont? font,
 }) {
+  final family = _windows ? font?.family : null;
+  final fallback = family == null ? null : const ['Segoe UI'];
   final mono = previewMonochrome ?? monochrome;
   final colors = appearanceColors(brightness, previewSeed ?? seed, mono);
   const compact = RoundedRectangleBorder(
     borderRadius: BorderRadius.all(Radius.circular(12)),
   );
   return ThemeData(
+    fontFamily: family,
+    fontFamilyFallback: fallback,
     useMaterial3: true,
     pageTransitionsTheme: _windows
         ? const PageTransitionsTheme(
@@ -277,6 +298,8 @@ ThemeData hoshieTheme(
       surfaceTintColor: Colors.transparent,
       shadowColor: Colors.transparent,
       titleTextStyle: TextStyle(
+        fontFamily: family,
+        fontFamilyFallback: fallback,
         color: colors.onSurface,
         fontSize: 21,
         fontWeight: FontWeight.w600,
@@ -289,6 +312,8 @@ ThemeData hoshieTheme(
         final selected = states.contains(WidgetState.selected);
         return TextStyle(
           fontSize: 12,
+          fontFamily: family,
+          fontFamilyFallback: fallback,
           fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
           color: selected
               ? colors.onSurface
@@ -321,11 +346,15 @@ ThemeData hoshieTheme(
           : null,
       iconColor: colors.onSurfaceVariant,
       subtitleTextStyle: TextStyle(
+        fontFamily: family,
+        fontFamilyFallback: fallback,
         fontSize: 13,
         height: 1.5,
         color: colors.onSurfaceVariant,
       ),
       titleTextStyle: TextStyle(
+        fontFamily: family,
+        fontFamilyFallback: fallback,
         fontSize: 16,
         height: 1.4,
         fontWeight: FontWeight.w500,
@@ -418,8 +447,8 @@ class _HoshieState extends State<Hoshie> {
     super.dispose();
   }
 
-  (int, int, bool)? preview;
-  void previewStyle((int, int, bool)? value) {
+  (int, int, bool, WindowsFont)? preview;
+  void previewStyle((int, int, bool, WindowsFont)? value) {
     if (mounted && preview != value) setState(() => preview = value);
   }
 
@@ -467,11 +496,13 @@ class _HoshieState extends State<Hoshie> {
       Brightness.light,
       previewSeed: preview?.$2,
       previewMonochrome: preview?.$3,
+      font: preview?.$4 ?? widget.storage?.font,
     ),
     darkTheme: hoshieTheme(
       Brightness.dark,
       previewSeed: preview?.$2,
       previewMonochrome: preview?.$3,
+      font: preview?.$4 ?? widget.storage?.font,
     ),
     themeMode: ThemeMode.values[preview?.$1 ?? mode],
     home: _rootPage(),
@@ -1018,7 +1049,7 @@ class _HomeState extends State<Home>
   }
 
   Future<void> open(Widget screen) async {
-    await Navigator.of(context).push<Object?>(
+    final result = await Navigator.of(context).push<Object?>(
       MaterialPageRoute<Object?>(
         settings: screen is SettingsPage
             ? const RouteSettings(name: "/settings")
@@ -1027,6 +1058,9 @@ class _HomeState extends State<Home>
       ),
     );
     if (mounted) {
+      if (screen is Editor && screen.item != null && result == true) {
+        cloudRunner.requestUpload();
+      }
       await loadConfig(widget.db);
       if (mounted) {
         await reload();
@@ -1066,8 +1100,16 @@ class _HomeState extends State<Home>
       ),
     ],
   );
-  Widget tile(RowData o) =>
-      OrderListRow(o, sortOrdered: sortOrdered, onTap: () => details(o));
+  Widget tile(RowData o) => _itemMenu(
+    context,
+    widget.db,
+    widget.folder,
+    _ItemKind.order,
+    o,
+    edit: () => edit(o),
+    refresh: reload,
+    child: OrderListRow(o, sortOrdered: sortOrdered, onTap: () => details(o)),
+  );
   Widget heading(String text) => Padding(
     padding: const EdgeInsets.fromLTRB(20, 20, 20, 6),
     child: Text(
@@ -1496,6 +1538,16 @@ class _HomeState extends State<Home>
       orders.where((o) => characterIds(o).contains(c['id'])).length,
     );
     void show(RowData c) => open(CharacterPage(widget.db, widget.folder, c));
+    Widget menu(RowData c, Widget child) => _itemMenu(
+      context,
+      widget.db,
+      widget.folder,
+      _ItemKind.character,
+      c,
+      edit: () => show(c),
+      refresh: reload,
+      child: child,
+    );
     final matches = characters.where(
       (r) => r['name'].toString().toLowerCase().contains(peopleQuery),
     );
@@ -1531,36 +1583,39 @@ class _HomeState extends State<Home>
                                 (box.maxWidth + 12) /
                                     _directoryColumns(box.maxWidth) -
                                 12,
-                            child: Material(
-                              color: colors.surfaceContainerLow,
-                              borderRadius: appCorners(18),
-                              clipBehavior: Clip.antiAlias,
-                              child: InkWell(
-                                onTap: () => show(c),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 20,
-                                    horizontal: 8,
-                                  ),
-                                  child: Column(
-                                    children: [
-                                      avatar(widget.folder, c, radius: 35),
-                                      const SizedBox(height: 12),
-                                      Text(
-                                        '${c['name']}',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .titleMedium,
-                                      ),
-                                      Text(
-                                        count(c),
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall,
-                                      ),
-                                    ],
+                            child: menu(
+                              c,
+                              Material(
+                                color: colors.surfaceContainerLow,
+                                borderRadius: appCorners(18),
+                                clipBehavior: Clip.antiAlias,
+                                child: InkWell(
+                                  onTap: () => show(c),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 20,
+                                      horizontal: 8,
+                                    ),
+                                    child: Column(
+                                      children: [
+                                        avatar(widget.folder, c, radius: 35),
+                                        const SizedBox(height: 12),
+                                        Text(
+                                          '${c['name']}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .titleMedium,
+                                        ),
+                                        Text(
+                                          count(c),
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodySmall,
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
@@ -1572,17 +1627,20 @@ class _HomeState extends State<Home>
                 )
               else
                 for (final c in matches)
-                  _desktopRow(
-                    ListTile(
-                      contentPadding: EdgeInsets.symmetric(
-                        horizontal: _windows ? 10 : 20,
-                        vertical: 5,
+                  menu(
+                    c,
+                    _desktopRow(
+                      ListTile(
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: _windows ? 10 : 20,
+                          vertical: 5,
+                        ),
+                        leading: avatar(widget.folder, c),
+                        title: Text('${c['name']}'),
+                        subtitle: Text(count(c)),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => show(c),
                       ),
-                      leading: avatar(widget.folder, c),
-                      title: Text('${c['name']}'),
-                      subtitle: Text(count(c)),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => show(c),
                     ),
                   ),
             ],

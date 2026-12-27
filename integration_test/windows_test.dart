@@ -11,6 +11,7 @@ import 'package:hoshie/main.dart'
     show Hoshie, Home, OrderCalendar, launchHoshie, snapshot;
 import 'package:hoshie/store.dart';
 import 'package:hoshie/windows_storage.dart';
+import 'package:hoshie/windows_font.dart';
 // Match the Material widget types used by Hoshie during Flutter's migration.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -87,6 +88,24 @@ void main() {
     (tester) async {
       final root = await Directory.systemTemp.createTemp('hoshie-desktop-');
       addTearDown(() => root.delete(recursive: true));
+      final fonts = Directory('${Platform.environment['WINDIR']}\\Fonts');
+      final installed = await fonts
+          .list()
+          .where((e) => e is File)
+          .cast<File>()
+          .toList();
+      for (final ext in ['ttf', 'otf', 'ttc']) {
+        final files = installed.where(
+          (file) => file.path.toLowerCase().endsWith('.$ext'),
+        );
+        if (files.isEmpty) continue;
+        final font = await WindowsFont.load(files.first);
+        expect(font.family, isNotNull);
+        await font.save(root);
+        expect((await WindowsFont.restore(root)).family, font.family);
+      }
+      await WindowsFont.system.save(root);
+      expect(await WindowsFont.restore(root), WindowsFont.system);
       FlutterSecureStorage.setMockInitialValues({
         'hoshie.autoCheckUpdates': '0',
         'hoshie.pre.cloud': '{"folder":"test-only","secret":"integration-secret","kind":"WebDAV"}',
@@ -143,6 +162,7 @@ void main() {
       await tap('暂不开启');
       await tap('下一步');
       await tap('极简黑白');
+      expect(find.text('自定义字体'), findsOneWidget);
       for (final mode in ['暗色', '浅色']) {
         await tap(mode);
         final step = find.byKey(const ValueKey('setup-active-step'));

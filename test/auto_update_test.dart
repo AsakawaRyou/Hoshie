@@ -17,7 +17,7 @@ class _Db extends Fake implements Database {}
 
 void main() {
   for (final brightness in Brightness.values) {
-    testWidgets('启动更新提示可上下滑动关闭，闲置 5 秒后自动关闭 $brightness', (tester) async {
+    testWidgets('启动更新提示可四向滑动关闭，闲置 5 秒后自动关闭 $brightness', (tester) async {
       final theme = hoshieTheme(brightness);
       await tester.pumpWidget(
         MaterialApp(theme: theme, home: const Scaffold()),
@@ -26,10 +26,15 @@ void main() {
         tester.element(find.byType(Scaffold)),
       );
       final notice = startupUpdateNotice(theme, 'v1.0.1', () => fail('误触查看更新'));
-      for (final dy in [-110.0, 110.0]) {
+      for (final offset in const [
+        Offset(0, -110),
+        Offset(0, 110),
+        Offset(-700, 0),
+        Offset(700, 0),
+      ]) {
         final shown = messenger.showSnackBar(notice);
         await tester.pumpAndSettle();
-        await tester.drag(find.byType(SnackBar), Offset(0, dy));
+        await tester.drag(find.byType(SnackBar), offset);
         await tester.pumpAndSettle();
         expect(find.byType(SnackBar), findsNothing);
         expect(await shown.closed, SnackBarClosedReason.swipe);
@@ -65,7 +70,14 @@ void main() {
         ScaffoldMessenger.of(tester.element(find.byType(Scaffold)))
             .showSnackBar(notice);
         await tester.pumpAndSettle();
-        final surface = notice.content as Material;
+        final surface = tester.widget<Material>(
+          find
+              .descendant(
+                of: find.byWidget(notice.content),
+                matching: find.byType(Material),
+              )
+              .first,
+        );
         expect(surface.shape, isA<RoundedRectangleBorder>());
         expect(
           surface.color,

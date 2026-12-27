@@ -1074,20 +1074,11 @@ class _DetailsState extends State<Details> with CloudSyncSurface<Details> {
   }
 
   Future<void> remove() async {
-    if (!await confirm(
-          context,
-          tr('删除这份约稿？'),
-          tr(item['photo'] == '' ? '将删除约稿和付款记录。' : '约稿记录和应用内的图片副本将一并删除。'),
-        ) ||
-        !mounted) {
+    if (!await _confirmRemoval(context, _ItemKind.order, item) || !mounted) {
       return;
     }
     try {
-      await db.delete('orders', where: 'id=?', whereArgs: [item['id']]);
-      cloudRunner.requestUpload();
-      if (item['photo'] != '') {
-        await discard(folder, item['photo']!);
-      }
+      await _deleteOrder(db, folder, item);
       if (mounted) {
         Navigator.pop(context);
       }

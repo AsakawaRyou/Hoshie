@@ -772,8 +772,8 @@ class _WindowsFirstLaunchState extends State<_WindowsFirstLaunch> {
         localizationsDelegates: _localizations,
         supportedLocales: locales,
         locale: locales[language],
-        theme: hoshieTheme(Brightness.light),
-        darkTheme: hoshieTheme(Brightness.dark),
+        theme: hoshieTheme(Brightness.light, font: widget.storage.font),
+        darkTheme: hoshieTheme(Brightness.dark, font: widget.storage.font),
         home: _WindowChrome(
           _DesktopSetup(LanguagePage.firstLaunch(widget.storage, start), 0),
         ),

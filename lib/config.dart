@@ -399,7 +399,69 @@ class _StylePageState extends State<StylePage> {
       _windows ? context.findAncestorStateOfType<_HoshieState>() : null;
   void change(VoidCallback update) {
     setState(update);
-    desktop?.previewStyle((selected, color, mono));
+    desktop?.previewStyle((selected, color, mono, font));
+  }
+
+  late WindowsFont customFont =
+      desktop?.widget.storage?.font ?? WindowsFont.system;
+  late bool useCustomFont = customFont.path != null;
+  WindowsFont get font => useCustomFont ? customFont : WindowsFont.system;
+  bool choosingFont = false;
+  Future<void> pickFont() async {
+    if (choosingFont || saving) return;
+    setState(() => choosingFont = true);
+    try {
+      final chosen = await WindowsFont.pick();
+      if (mounted && chosen != null) {
+        change(() {
+          customFont = chosen;
+          useCustomFont = true;
+        });
+      }
+    } catch (_) {
+      if (mounted) message(context, tr('无法加载字体'));
+    } finally {
+      if (mounted) setState(() => choosingFont = false);
+    }
+  }
+
+  Widget fontPicker() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(tr('字体')),
+        const SizedBox(height: 12),
+        SegmentedButton<bool>(
+          segments: [
+            ButtonSegment(value: false, label: Text(tr('跟随系统'))),
+            ButtonSegment(value: true, label: Text(tr('自定义字体'))),
+          ],
+          selected: {useCustomFont},
+          onSelectionChanged: saving || choosingFont
+              ? null
+              : (values) {
+                  if (values.single && customFont.path == null) {
+                    pickFont();
+                  } else {
+                    change(() => useCustomFont = values.single);
+                  }
+                },
+        ),
+        if (useCustomFont || choosingFont)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.font_download_outlined),
+            title: Text(font.path ?? tr('选择字体文件'), softWrap: true),
+            subtitle: Text(tr('若选择的自定义字体文件被更改路径、被移除或因其他情况导致无法访问时将使用系统默认字体')),
+            trailing: IconButton(
+              tooltip: tr('选择字体文件'),
+              onPressed: saving || choosingFont ? null : pickFont,
+              icon: const Icon(Icons.folder_open_outlined),
+            ),
+            onTap: saving || choosingFont ? null : pickFont,
+          ),
+      ],
+    );
   }
 
   late int selected = widget.mode;
@@ -409,48 +471,54 @@ class _StylePageState extends State<StylePage> {
   final form = GlobalKey<FormState>();
   bool saving = false;
   Future<void> save() async {
-    if (saving || !form.currentState!.validate()) {
-      return;
-    }
-    if (first) {
-      // ProfilePage commits the initial settings and preferences together.
-      monochrome = mono;
-      if (!mono) seed = color;
-      widget.apply(selected);
-      return;
-    }
+    if (saving || choosingFont || !form.currentState!.validate()) return;
+    final storage = desktop?.widget.storage;
+    final fontChanged =
+        storage != null &&
+        (font.path != storage.font.path || font.family != storage.font.family);
+    final styleChanged =
+        selected != widget.mode ||
+        mono != monochrome ||
+        (!mono && color != seed);
     setState(() => saving = true);
     try {
-      await widget.db.transaction((t) async {
-        if (!mono && color != seed) {
-          await t.update('prefs', {'seed': color}, where: 'id=1');
-        }
-        if (mono != monochrome) {
-          if (mono) {
-            await t.insert('settings', {
-              'key': 'monochrome',
-              'value': 1,
-            }, conflictAlgorithm: ConflictAlgorithm.replace);
-          } else {
-            await t.delete(
-              'settings',
-              where: 'key=?',
-              whereArgs: ['monochrome'],
-            );
+      // Font-only edits must not write to the synchronized settings tables.
+      if (!first && (!fontChanged || styleChanged)) {
+        await widget.db.transaction((t) async {
+          if (!mono && color != seed) {
+            await t.update('prefs', {'seed': color}, where: 'id=1');
           }
-        }
-        await t.insert('settings', {
-          'key': 'theme',
-          'value': selected,
-        }, conflictAlgorithm: ConflictAlgorithm.replace);
-      });
+          if (mono != monochrome) {
+            if (mono) {
+              await t.insert('settings', {
+                'key': 'monochrome',
+                'value': 1,
+              }, conflictAlgorithm: ConflictAlgorithm.replace);
+            } else {
+              await t.delete(
+                'settings',
+                where: 'key=?',
+                whereArgs: ['monochrome'],
+              );
+            }
+          }
+          await t.insert('settings', {
+            'key': 'theme',
+            'value': selected,
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
+        });
+      }
+      if (fontChanged) {
+        await font.save(storage.fontDirectory);
+        storage.font = font;
+      }
       monochrome = mono;
       if (!mono) seed = color;
       if (!mounted) {
         return;
       }
       widget.apply(selected);
-      Navigator.pop(context);
+      if (!first) Navigator.pop(context);
     } catch (e) {
       if (mounted) {
         setState(() => saving = false);
@@ -475,9 +543,18 @@ class _StylePageState extends State<StylePage> {
           brightness,
           previewSeed: color,
           previewMonochrome: mono,
+          font: font,
         ),
         child: _DraftGuard(
-          values: first ? const [] : [selected, mono, if (!mono) color],
+          values: first
+              ? const []
+              : [
+                  selected,
+                  mono,
+                  if (!mono) color,
+                  if (_windows) font.path,
+                  if (_windows) font.family,
+                ],
           busy: saving,
           child: Scaffold(
             appBar: AppBar(
@@ -531,6 +608,10 @@ class _StylePageState extends State<StylePage> {
                         mode: selected,
                         onChange: (v) => change(() => selected = v),
                       ),
+                      if (_windows) ...[
+                        const SizedBox(height: 28),
+                        fontPicker(),
+                      ],
                       if (!mono) ...[
                         const SizedBox(height: 28),
                         Text(tr('应用主题色')),
