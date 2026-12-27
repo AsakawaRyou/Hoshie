@@ -1,10 +1,57 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hoshie/main.dart'
-    show customReminders, selectedReminders, ReminderPage, documents;
+    show
+        customReminders,
+        selectedReminders,
+        ReminderPage,
+        documents,
+        hoshieTheme;
 import 'package:hoshie/store.dart';
 
 void main() {
+  for (final brightness in Brightness.values) {
+    testWidgets('极简黑白提醒日期勾选标记与背景反色 $brightness', (tester) async {
+      final previous = monochrome;
+      monochrome = true;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      addTearDown(() {
+        monochrome = previous;
+        messenger.setMockMethodCallHandler(documents, null);
+      });
+      messenger.setMockMethodCallHandler(
+        documents,
+        (_) async => {
+          'enabled': true,
+          'allowed': true,
+          'start': true,
+          'due': true,
+          'startLeads': [1],
+          'leads': [14],
+          'customLeads': [14],
+        },
+      );
+      final theme = hoshieTheme(brightness);
+      await tester.pumpWidget(
+        MaterialApp(theme: theme, home: const ReminderPage()),
+      );
+      await tester.pumpAndSettle();
+      for (final key in ['start-lead-1', 'lead-14']) {
+        final chip = tester.widget<InputChip>(find.byKey(ValueKey(key)));
+        expect(chip.selected, isTrue);
+        expect(
+          chip.checkmarkColor,
+          brightness == Brightness.light ? Colors.white : Colors.black,
+        );
+        expect(
+          chip.checkmarkColor,
+          isNot(theme.colorScheme.secondaryContainer),
+        );
+      }
+    });
+  }
+
   test('保留原来的提醒日期，去重并按天数排序', () {
     expect(selectedReminders(null), [0]);
     expect(selectedReminders({'lead': 3}), [3]);

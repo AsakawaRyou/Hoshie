@@ -229,6 +229,9 @@ class _ReminderPageState extends State<ReminderPage>
                         : tr('提前 {} 天', days),
                   ),
                   showCheckmark: true,
+                  checkmarkColor: monochrome
+                      ? Theme.of(context).colorScheme.onSecondaryContainer
+                      : null,
                   selected: selected.contains(days),
                   onSelected: (checked) => changeDay(start, days, checked),
                   deleteButtonTooltipMessage: custom.contains(days)
