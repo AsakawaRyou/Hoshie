@@ -92,7 +92,8 @@ jobs:
       - name: Build signed APK
         if: matrix.platform == 'Android'
         run: |
-          flutter build apk --release --no-pub
+          # Release builds must regenerate plugin registrants without dev plugins.
+          flutter build apk --release
           mkdir dist
           cp build/app/outputs/flutter-apk/app-release.apk "dist/$PACKAGE-android-universal.apk"
 
@@ -104,7 +105,7 @@ jobs:
         if: matrix.platform == 'Windows'
         shell: pwsh
         run: |
-          flutter build windows --release --no-pub
+          flutter build windows --release
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $dir = 'build/windows/x64/runner/Release'
           foreach ($file in 'hoshie.exe', 'flutter_windows.dll', 'data/app.so', 'data/icudtl.dat') {
