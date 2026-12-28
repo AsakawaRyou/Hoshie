@@ -32,10 +32,8 @@ Built with Flutter, Hoshie helps you manage the artwork you commission. **Availa
 
 ### Updating
 
-We recommend exporting a backup before updating on either platform.
-
-- **Android** — Download the latest APK and install it over the existing app.
-- **Windows** — Download the latest Portable ZIP and exit Hoshie completely. Extract the ZIP into the existing Hoshie folder and replace files with the same names when prompted. (If you chose to store your data in the application folder, **keep the `HoshieData` folder intact**.)
+- **Android** — We recommend exporting a backup first. Download the latest APK and install it over the existing app.
+- **Windows** — We recommend exporting a backup first. Download the latest Portable ZIP and exit Hoshie completely. Extract the new ZIP and overwrite the original program directory. (If you chose to store your data in the application folder, **keep the `HoshieData` folder intact**.)
 
 ## Notes
 
