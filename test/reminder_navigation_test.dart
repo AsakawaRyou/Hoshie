@@ -117,6 +117,13 @@ class _MenuDb extends _Db {
 }
 
 void main() {
+  setUp(() {
+    // Non-Windows hosts request native sort keys while Home is loading.
+    // Use the local fallback in widget tests without a native plugin.
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(documents, (call) async => null);
+  });
+
   Future<_MenuDb> openWithSync(WidgetTester tester) async {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     FlutterSecureStorage.setMockInitialValues({'hoshie.autoCheckUpdates': '0'});
