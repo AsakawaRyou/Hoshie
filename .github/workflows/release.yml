@@ -1,0 +1,174 @@
+name: Build Hoshie
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hoshie-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Android
+            runner: ubuntu-latest
+          - platform: Windows
+            runner: windows-2022
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check version and install Flutter
+        shell: pwsh
+        run: |
+          $spec = Get-Content pubspec.yaml -Raw
+          if ($spec -notmatch '(?m)^version:\s*(\d+\.\d+\.\d+)\+\d+\s*$') {
+            throw 'Expected version: X.Y.Z+build in pubspec.yaml'
+          }
+          $tag = "v$($Matches[1])"
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne $tag) {
+            throw "Tag must match pubspec.yaml ($tag)"
+          }
+          "PACKAGE=Hoshie-$($Matches[1])" >> $env:GITHUB_ENV
+          $sdk = Join-Path $env:RUNNER_TEMP flutter
+          git clone --depth 1 --branch 3.50.4 https://github.com/flutter/flutter.git $sdk
+          if ((git -C $sdk rev-parse HEAD) -ne 'fd84ba6db81a704a5cc59ea539c3ecc244c930b3') {
+            throw 'Unexpected Flutter revision'
+          }
+          (Join-Path $sdk bin) >> $env:GITHUB_PATH
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: matrix.platform == 'Android'
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - run: flutter pub get --enforce-lockfile
+
+      - name: Run tests
+        if: matrix.platform == 'Android'
+        run: flutter test --no-pub
+
+      - name: Prepare Android signing
+        if: matrix.platform == 'Android'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          umask 077
+          python3 - <<'PY'
+          import base64, os
+          from pathlib import Path
+
+          for key in ('KEYSTORE_BASE64', 'STORE_PASSWORD', 'KEY_ALIAS', 'KEY_PASSWORD'):
+              if not os.environ[key]:
+                  raise SystemExit(f'Missing secret: {key}')
+          store = Path(os.environ['RUNNER_TEMP']) / 'hoshie.jks'
+          store.write_bytes(base64.b64decode(os.environ['KEYSTORE_BASE64']))
+          props = {'storeFile': str(store), 'storePassword': os.environ['STORE_PASSWORD'],
+                   'keyAlias': os.environ['KEY_ALIAS'], 'keyPassword': os.environ['KEY_PASSWORD']}
+          # Java Properties.load reads ISO-8859-1 with UTF-16 escapes.
+          def escape(value):
+              units = value.encode('utf-16-be').hex()
+              return ''.join('\\u' + units[i:i+4] for i in range(0, len(units), 4))
+          Path('android/key.properties').write_text(
+              ''.join(f'{k}={escape(v)}\n' for k, v in props.items()), encoding='ascii')
+          PY
+
+      - name: Build signed APK
+        if: matrix.platform == 'Android'
+        run: |
+          flutter build apk --release --no-pub
+          mkdir dist
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/$PACKAGE-android-universal.apk"
+
+      - name: Remove signing files
+        if: always() && matrix.platform == 'Android'
+        run: rm -f android/key.properties "$RUNNER_TEMP/hoshie.jks"
+
+      - name: Build Windows portable ZIP
+        if: matrix.platform == 'Windows'
+        shell: pwsh
+        run: |
+          flutter build windows --release --no-pub
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $dir = 'build/windows/x64/runner/Release'
+          foreach ($file in 'hoshie.exe', 'flutter_windows.dll', 'data/app.so', 'data/icudtl.dat') {
+            if (!(Test-Path "$dir/$file")) { throw "Missing $file" }
+          }
+          New-Item -ItemType Directory dist
+          Compress-Archive -Path "$dir/*" -DestinationPath "dist/$env:PACKAGE-windows-portable-x64.zip"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Hoshie-${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  draft:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: Hoshie-*
+          merge-multiple: true
+          path: dist
+
+      - name: Create draft or refresh its attachments
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          package="Hoshie-${TAG#v}"
+          apk="$package-android-universal.apk"
+          zip="$package-windows-portable-x64.zip"
+          files=("dist/$apk" "dist/$zip")
+          for file in "${files[@]}"; do test -s "$file"; done
+          releases=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq '.[] | [.tag_name, .draft] | @tsv')
+          state=$(awk -F '\t' -v tag="$TAG" '$1 == tag {print $2}' <<< "$releases")
+          case "$state" in
+            '')
+              download="$GITHUB_SERVER_URL/$GH_REPO/releases/download/$TAG"
+              gh release create "$TAG" --verify-tag --draft --title "Hoshie $TAG" \
+                --notes-file - "${files[@]}" <<EOF
+          ## Hoshie $TAG
+
+          ### 优化
+
+          - <!-- 在此填写更新内容 -->
+
+          | 平台 / Platform | 架构 / Architecture | 下载 / Download |
+          | --------------- | ------------------- | --------------- |
+          | Windows | x64 | [Portable]($download/$zip) |
+          | Android | ARMv8-A / ARMv7-A / x86_64 | [APK]($download/$apk) |
+
+          **建议定期备份，更新应用前请务必备份数据，以防数据在更新中损坏或丢失！**
+          EOF
+              ;;
+            true) gh release upload "$TAG" "${files[@]}" --clobber ;;
+            *) echo "::error::Refusing to modify a published or ambiguous release ($TAG)"; exit 1 ;;
+          esac
