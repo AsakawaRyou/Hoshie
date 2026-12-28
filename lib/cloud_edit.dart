@@ -75,25 +75,10 @@ String? editedCloudDataset(CloudFile? head) {
   if (head == null) {
     return null;
   }
-  final doc = jsonDecode(utf8.decode(head.bytes));
-  if (doc is! Map ||
-      !acceptsIndexFormat(doc['format']) ||
-      doc['dataset'] is! String ||
-      !_identity.hasMatch(doc['dataset'] as String) ||
-      doc['index'] is! Map) {
-    throw const CloudIssue('invalid');
-  }
-  final index = doc['index'] as Map;
-  if (!_single.every(index.containsKey) ||
-      !index.values.every((x) => x is String && _digestName.hasMatch(x))) {
-    throw const CloudIssue('invalid');
-  }
-  try {
-    CloudObjects.read(doc);
-  } catch (_) {
-    throw const CloudIssue('invalid');
-  }
-  return doc['dataset'] as String;
+  final doc = _readIndex(head);
+  _requireCompleteIndex(doc.index);
+  _validateIndex(() => CloudObjects.read(doc.raw));
+  return doc.dataset;
 }
 
 class _ConnectionEditor extends StatefulWidget {

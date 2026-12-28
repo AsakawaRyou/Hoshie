@@ -140,10 +140,17 @@ void main() {
         ...head,
         'retired': [id],
       },
-      {...head, 'format': 'unknown'},
       {...head, 'dataset': 'bad'},
+      {...head, 'objects': []},
     ]) {
-      expect(() => editedCloudDataset(file(data)), throwsA(isA<CloudIssue>()));
+      expect(
+        () => editedCloudDataset(file(data)),
+        throwsA(isA<CloudIssue>().having((e) => e.code, 'code', 'indexInvalid')),
+      );
     }
+    expect(
+      () => editedCloudDataset(file({...head, 'format': 'unknown'})),
+      throwsA(isA<CloudIssue>().having((e) => e.code, 'code', 'indexVersion')),
+    );
   });
 }

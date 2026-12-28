@@ -25,6 +25,69 @@ final _digestName = RegExp(r'^[0-9a-f]{64}$');
 final _identity = RegExp(r'^[0-9a-f]{32}$');
 String _jsonHash(Object? o) => cloudHash(utf8.encode(jsonEncode(o)));
 CloudMap _strings(Object? x) => Map<String, String>.from(x as Map);
+
+CloudMap _localMap(Object? raw, String code) {
+  try {
+    return _strings(jsonDecode(raw as String));
+  } on FormatException {
+    throw CloudIssue(code);
+  } on TypeError {
+    throw CloudIssue(code);
+  }
+}
+
+T _validateIndex<T>(T Function() read) {
+  try {
+    return read();
+  } on FormatException {
+    throw const CloudIssue('indexInvalid');
+  } on TypeError {
+    throw const CloudIssue('indexInvalid');
+  }
+}
+
+// Transfers may fill in missing entries from the local copy during merge.
+// Check completeness only when accepting a connection or decoding a pull.
+({String dataset, CloudMap index, Map raw}) _readIndex(CloudFile head) {
+  checkCloudResponse(head.bytes);
+  return _validateIndex(() {
+    final doc = jsonDecode(utf8.decode(head.bytes)) as Map;
+    requireBackup(doc['format'] is String);
+    if (!acceptsIndexFormat(doc['format'])) {
+      throw const CloudIssue('indexVersion');
+    }
+    final dataset = doc['dataset'] as String;
+    final index = _strings(doc['index']);
+    requireBackup(_identity.hasMatch(dataset));
+    requireBackup(index.values.every(_digestName.hasMatch));
+    return (dataset: dataset, index: index, raw: doc);
+  });
+}
+
+void _requireCompleteIndex(CloudMap index) {
+  if (!_single.every(index.containsKey)) throw const CloudIssue('indexInvalid');
+}
+
+Future<List<int>> _localBytes(File file) async {
+  try {
+    return await file.readAsBytes();
+  } on FileSystemException {
+    throw const CloudIssue('localFile');
+  }
+}
+
+Future<T> _validateLocal<T>(Future<T> Function() read) async {
+  try {
+    return await read();
+  } on FormatException {
+    throw const CloudIssue('localData');
+  } on TypeError {
+    throw const CloudIssue('localData');
+  } on FileSystemException {
+    throw const CloudIssue('localFile');
+  }
+}
+
 Future<WindowsCloudSettings> _desktopCloudSettings() async =>
     WindowsCloudSettings(Directory(await getDatabasesPath()));
 
@@ -50,12 +113,12 @@ Future<CloudMap?> _config() async {
   if (Platform.isWindows) {
     final settings = await _desktopCloudSettings();
     final stored = await settings.read();
-    if (stored != null) return _strings(jsonDecode(stored));
+    if (stored != null) return _localMap(stored, 'localConfig');
 
     // Remove the previous per-user entry only after a verified round trip.
     final legacy = await _vault.read(key: _slot);
     if (legacy == null) return null;
-    final config = _strings(jsonDecode(legacy));
+    final config = _localMap(legacy, 'localConfig');
     await settings.write(legacy);
     if (await settings.read() != legacy) {
       throw StateError('Cloud settings migration failed');
@@ -64,7 +127,7 @@ Future<CloudMap?> _config() async {
     return config;
   }
   final text = await _vault.read(key: _slot);
-  return text == null ? null : _strings(jsonDecode(text));
+  return text == null ? null : _localMap(text, 'localConfig');
 }
 
 Future<void> _makeState(Database db) async {
@@ -202,10 +265,14 @@ Future<List<int>> _fetch(
   // Older indexes can omit the media list. The verified row supplies the hash.
   if (objects.legacy) objects.names.putIfAbsent(digest, () => digest);
   final id = objects.names[digest];
-  requireBackup(id != null);
+  if (id == null) throw const CloudIssue('indexInvalid');
   final got = await remote.read('obj-$id');
-  requireBackup(got != null && cloudHash(got.bytes) == digest);
-  return got!.bytes;
+  if (got == null) throw const CloudIssue('objectMissing');
+  if (cloudHash(got.bytes) != digest) {
+    checkCloudResponse(got.bytes);
+    throw const CloudIssue('objectMismatch');
+  }
+  return got.bytes;
 }
 
 class _Incoming {
@@ -222,7 +289,7 @@ class _Incoming {
     List<RowData> settings,
   ) async {
     data['settings'] = settings;
-    requireBackup(_single.every(index.containsKey));
+    _requireCompleteIndex(index);
     var total = 0;
     final bindings = <CloudMap>[];
     for (final key in index.keys.toList()..sort()) {
@@ -238,7 +305,10 @@ class _Incoming {
         data[key] = [for (final row in value as List) RowData.from(row as Map)];
         continue;
       }
-      final table = key.substring(0, key.lastIndexOf('_'));
+      requireBackup(value is Map);
+      final split = key.lastIndexOf('_');
+      requireBackup(split > 0);
+      final table = key.substring(0, split);
       requireBackup(_parents.contains(table));
       final row = RowData.from(value['row'] as Map);
       requireBackup(
@@ -319,15 +389,17 @@ class _Incoming {
       final f = local.files[entry.value];
       final bytes = f == null
           ? await _fetch(remote, objects, entry.value)
-          : await f.readAsBytes();
+          : await _localBytes(f);
       total += bytes.length;
       if (total > 512 * imageMB || bytes.length > 10 * imageMB) {
         throw const CloudIssue('limit');
       }
-      requireBackup(cloudHash(bytes) == entry.value);
-      requireBackup(
-        avatarFormat('a.png', bytes) || avatarFormat('a.jpg', bytes),
-      );
+      if (f != null && cloudHash(bytes) != entry.value) {
+        throw const CloudIssue('localChanged');
+      }
+      if (!avatarFormat('a.png', bytes) && !avatarFormat('a.jpg', bytes)) {
+        throw CloudIssue(f == null ? 'cloudImage' : 'localImage');
+      }
       await File('${dir.path}/${entry.key}').writeAsBytes(bytes, flush: true);
     }
   }
@@ -365,7 +437,7 @@ Future<bool> runCloud(
   }
   final base = link == null
       ? <String, String>{}
-      : _strings(jsonDecode(link['baseline'] as String));
+      : _localMap(link['baseline'], 'localBaseline');
   final compatible = usesCompatibility(config);
   final head = !background && link == null
       ? await retryIndexRequest(() => remote.read(_indexName))
@@ -389,24 +461,17 @@ Future<bool> runCloud(
   if (head == null && !background) {
     onIndexStart?.call(link != null);
   }
-  final doc = head == null ? null : jsonDecode(utf8.decode(head.bytes)) as Map;
-  if (doc != null) {
-    requireBackup(
-      acceptsIndexFormat(doc['format']) &&
-          _identity.hasMatch(doc['dataset'] as String),
-    );
-  }
+  final doc = head == null ? null : _readIndex(head);
   final dataset = direction == 'upload'
       ? cloudNonce()
-      : (doc?['dataset'] as String? ?? cloudNonce());
-  final cloud = doc == null ? <String, String>{} : _strings(doc['index']);
-  requireBackup(cloud.values.every(_digestName.hasMatch));
+      : (doc?.dataset ?? cloudNonce());
+  final cloud = doc?.index ?? <String, String>{};
   if (link != null && background && link['dataset'] != dataset) {
     throw const CloudIssue('review');
   }
-  final previous = CloudObjects.read(doc);
+  final previous = _validateIndex(() => CloudObjects.read(doc?.raw));
   final identities = <String, String>{};
-  final snap = await snapshot(db, identities: identities);
+  final snap = await _validateLocal(() => snapshot(db, identities: identities));
   if (onboarding) {
     if (background || direction != null || !canApply()) {
       throw const CloudIssue('review');
@@ -418,15 +483,17 @@ Future<bool> runCloud(
       onRestore?.call();
     }
   }
-  await checkSnapshot(db, snap);
-  final local = await _pack(
-    {
-      for (final e in snap.entries)
-        e.key: [for (final r in e.value) RowData.from(r)],
-    },
-    folder,
-    identities,
-  );
+  final local = await _validateLocal(() async {
+    await checkSnapshot(db, snap);
+    return _pack(
+      {
+        for (final e in snap.entries)
+          e.key: [for (final r in e.value) RowData.from(r)],
+      },
+      folder,
+      identities,
+    );
+  });
   Future<void> guard(DatabaseExecutor t) async {
     if (fingerprint != await _fingerprint(t)) {
       throw const CloudIssue('changed');
@@ -493,7 +560,7 @@ Future<bool> runCloud(
   final push =
       head == null ||
       !mapEquals(next, cloud) ||
-      (!background && doc?['format'] != cloudIndexFormat);
+      (!background && previous.legacy);
   if (pull && (background || !canApply())) {
     throw const CloudIssue('review');
   }
@@ -511,6 +578,10 @@ Future<bool> runCloud(
           throw CloudChoice(token, false);
         }
         rethrow;
+      } on FormatException {
+        throw const CloudIssue('recordInvalid');
+      } on TypeError {
+        throw const CloudIssue('recordInvalid');
       }
       temp = await (await getTemporaryDirectory()).createTemp('hoshie-sync-');
       await incoming.stage(temp, remote, local);
@@ -544,7 +615,7 @@ Future<bool> runCloud(
       }
       for (final hash in uploads) {
         final body =
-            local.bodies[hash] ?? await local.files[hash]!.readAsBytes();
+            local.bodies[hash] ?? await _localBytes(local.files[hash]!);
         final id = objects.names[hash]!;
         await putCloudObject(destination, hash, body, compatible, objectId: id);
         unpublished.add(id);
@@ -1018,8 +1089,8 @@ class CloudRunner extends ChangeNotifier {
       timer?.cancel();
       timer = Timer.periodic(const Duration(seconds: 5), (_) => tick(home));
       await tick(home, force: true);
-    } catch (_) {
-      status = 'failed';
+    } catch (e) {
+      status = _errorCode(e);
       if (home.mounted) showAutoIssue(status);
       notifyListeners();
     }
@@ -1089,7 +1160,8 @@ class CloudRunner extends ChangeNotifier {
       if (busy || config == null || !home.mounted) {
         return busy ? 'busy' : 'notStarted';
       }
-      final minutes = int.parse(config!['minutes']!);
+      final minutes = int.tryParse(config!['minutes'] ?? '');
+      if (minutes == null || minutes < 0) throw const CloudIssue('localConfig');
       final due =
           minutes > 0 &&
           (last == null || now.difference(last!).inMinutes >= minutes);

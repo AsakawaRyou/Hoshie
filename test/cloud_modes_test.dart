@@ -132,8 +132,9 @@ void main() {
     expect(s.conditional, 0);
     await expectLater(
       putCloudObject(s, cloudHash([2]), [2], true),
-      _fails('invalid'),
+      _fails('objectMismatch'),
     );
+    await expectLater(putCloudObject(s, id, [2], true), _fails('localChanged'));
     s.value = null;
     s.corrupt = true;
     await expectLater(putCloudObject(s, id, [1], true), _fails('readback'));

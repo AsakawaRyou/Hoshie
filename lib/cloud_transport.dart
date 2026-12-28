@@ -25,6 +25,15 @@ class CloudIssue implements Exception {
   const CloudIssue(this.code);
 }
 
+// Some endpoints return a login page with HTTP 200. Never display its body.
+void checkCloudResponse(List<int> bytes) {
+  final prefix = utf8.decode(bytes.take(256).toList(), allowMalformed: true);
+  if (RegExp(r'^\s*<(?:!doctype\s+html|html|head|body)\b', caseSensitive: false)
+      .hasMatch(prefix)) {
+    throw const CloudIssue('serverHtml');
+  }
+}
+
 List<String> cloudDirectory(String? value) {
   final parts = (value ?? '')
       .trim()
@@ -263,6 +272,7 @@ class RemoteFiles implements ReclaimableStorage {
     if (n < 200 || n >= 300) {
       throw CloudIssue('HTTP $n');
     }
+    if (method == 'GET') checkCloudResponse(bytes);
     return (bytes: bytes, tag: res.headers.value('etag'));
   }
 
@@ -271,7 +281,7 @@ class RemoteFiles implements ReclaimableStorage {
   @override
   Future<void> deleteObject(String id) async {
     if (!RegExp(r'^[0-9a-f]{32}([0-9a-f]{32})?$').hasMatch(id)) {
-      throw const CloudIssue('invalid');
+      throw const CloudIssue('indexInvalid');
     }
     await _send('DELETE', 'obj-$id');
   }
@@ -400,14 +410,14 @@ Future<void> putCloudObject(
   String? objectId,
 }) async {
   if (cloudHash(data) != hash) {
-    throw const CloudIssue('invalid');
+    throw const CloudIssue('localChanged');
   }
   final key = 'obj-${objectId ?? hash}';
   if (compatible) {
     final found = await remote.read(key);
     if (found != null) {
       if (!_sameContent(found, data)) {
-        throw const CloudIssue('invalid');
+        throw const CloudIssue('objectMismatch');
       }
       return;
     }

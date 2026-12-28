@@ -292,6 +292,84 @@ String _c(String k) {
       'Data changed. Retry.',
       'データが変わりました。再試行してください',
     ],
+    'serverHtml': [
+      '服务器返回了网页，请检查同步地址和登录状态',
+      '伺服器回傳了網頁，請檢查同步網址和登入狀態',
+      'The server returned a web page. Check the sync URL and sign-in status.',
+      'ウェブページが返されました。同期先のURLとログイン状態を確認してください。',
+    ],
+    'indexInvalid': [
+      '云端索引 head.json 格式错误或内容不完整',
+      '雲端索引 head.json 格式錯誤或內容不完整',
+      'The cloud index (head.json) is invalid or incomplete.',
+      'クラウド索引（head.json）の形式が正しくないか、内容が不足しています。',
+    ],
+    'indexVersion': [
+      '当前版本不支持此云端索引格式，请检查应用更新和同步目录',
+      '目前版本不支援此雲端索引格式，請檢查應用程式更新和同步目錄',
+      'Unsupported cloud index format. Check for updates and verify the sync folder.',
+      '未対応の索引形式です。アプリの更新と同期フォルダーを確認してください。',
+    ],
+    'objectMissing': [
+      '找不到云端索引引用的文件，请检查云端文件是否齐全',
+      '找不到雲端索引引用的檔案，請檢查雲端檔案是否齊全',
+      'A file listed in the cloud index is missing. Check the sync folder.',
+      '索引に記載されたファイルが見つかりません。同期フォルダーを確認してください。',
+    ],
+    'objectMismatch': [
+      '云端文件内容与预期不符，请检查云端文件或服务器缓存',
+      '雲端檔案內容與預期不符，請檢查雲端檔案或伺服器快取',
+      'Cloud file checksum mismatch. Check the file or server cache.',
+      'クラウドファイルのチェックサムが一致しません。ファイルやサーバーのキャッシュを確認してください。',
+    ],
+    'recordInvalid': [
+      '同步记录格式或关联关系异常，请备份后核对两端数据',
+      '同步記錄格式或關聯關係異常，請備份後核對兩端資料',
+      'Invalid record format or references. Back up and compare both copies.',
+      'レコードの形式または参照が不正です。バックアップ後に両方のデータを確認してください。',
+    ],
+    'localConfig': [
+      '本机同步配置格式错误，请检查连接设置',
+      '本機同步設定格式錯誤，請檢查連線設定',
+      'Invalid local sync configuration. Check connection settings.',
+      '端末の同期設定が不正です。接続設定を確認してください。',
+    ],
+    'localBaseline': [
+      '本机上次同步记录无法解析，请先备份本机数据',
+      '本機上次同步記錄無法解析，請先備份本機資料',
+      'Cannot read the last local sync record. Back up your local data first.',
+      '前回の同期記録を読み取れません。まず端末のデータをバックアップしてください。',
+    ],
+    'localData': [
+      '本机数据格式或关联关系异常，请备份后检查本机记录',
+      '本機資料格式或關聯關係異常，請備份後檢查本機記錄',
+      'Invalid local data or references. Back up and check local records.',
+      '端末のデータ形式または参照が不正です。バックアップ後に記録を確認してください。',
+    ],
+    'localFile': [
+      '本机图片缺失或无法读取，请检查文件和访问权限',
+      '本機圖片遺失或無法讀取，請檢查檔案和存取權限',
+      'A local image is missing or unreadable. Check files and permissions.',
+      '端末の画像が見つからないか読み取れません。ファイルとアクセス権を確認してください。',
+    ],
+    'localChanged': [
+      '本机文件内容与同步前不一致，请重新同步',
+      '本機檔案內容與同步前不一致，請重新同步',
+      'Local file contents changed during sync. Try again.',
+      '同期中に端末のファイルが変更されました。再試行してください。',
+    ],
+    'cloudImage': [
+      '云端图片格式异常，请检查云端图片',
+      '雲端圖片格式異常，請檢查雲端圖片',
+      'Invalid cloud image format. Check the cloud image.',
+      'クラウドの画像形式が不正です。画像を確認してください。',
+    ],
+    'localImage': [
+      '本机图片格式异常，请检查本机图片',
+      '本機圖片格式異常，請檢查本機圖片',
+      'Invalid local image format. Check the local image.',
+      '端末の画像形式が不正です。画像を確認してください。',
+    ],
     'invalid': [
       '数据校验失败，已停止同步',
       '資料驗證失敗，已停止同步',
@@ -425,6 +503,12 @@ class _CloudPageState extends State<CloudPage>
   };
   bool working = false;
   String notice = '';
+  String? _statusAtFailure;
+
+  void _showFailure(Object error) {
+    notice = _errorCode(error);
+    _statusAtFailure = runner.status;
+  }
   Future<bool> confirm(String title, String detail) async =>
       await showDialog<bool>(
         context: context,
@@ -494,7 +578,7 @@ class _CloudPageState extends State<CloudPage>
         notice = 'ok';
       }
     } catch (e) {
-      notice = _errorCode(e);
+      _showFailure(e);
     } finally {
       if (mounted) {
         setState(() => working = false);
@@ -668,7 +752,7 @@ class _CloudPageState extends State<CloudPage>
       draft['secret'] = '';
       notice = runner.status.isEmpty ? 'done' : runner.status;
     } catch (e) {
-      notice = _errorCode(e);
+      _showFailure(e);
       if (notice == 'missing') {
         runner.paused = true;
         runner.status = 'missing';
@@ -712,6 +796,14 @@ class _CloudPageState extends State<CloudPage>
       final first = runner.config == null;
       final migrating = !first && cfg['folder'] != 'hoshie-app-data';
       final busy = working || runner.busy || runner.checking;
+      // A previous automatic error must not hide the latest manual failure.
+      final manualError = notice.isNotEmpty &&
+          notice != 'done' &&
+          notice != 'ok' &&
+          _statusAtFailure == runner.status;
+      final message = manualError || runner.status.isEmpty
+          ? notice
+          : runner.status;
       final s3 = cfg['kind'] == 'S3';
       final style = Theme.of(context).textTheme.bodySmall;
       return PopScope(
@@ -813,13 +905,15 @@ class _CloudPageState extends State<CloudPage>
                           ),
                   ),
                   const SizedBox(height: 20),
-                  if (!busy && (notice.isNotEmpty || runner.status.isNotEmpty))
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: Text(
-                        _c(runner.status.isNotEmpty ? runner.status : notice),
+                  if (!busy)
+                    for (final code in <String>{
+                      if (message.isNotEmpty) message,
+                      if (runner.paused && runner.status.isNotEmpty) runner.status,
+                    })
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Text(_c(code)),
                       ),
-                    ),
                   FilledButton(
                     onPressed: busy ? null : () => act('run'),
                     child: Text(
