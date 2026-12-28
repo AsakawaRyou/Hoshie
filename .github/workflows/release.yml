@@ -73,7 +73,7 @@ jobs:
 
       - name: Run Windows storage tests
         if: matrix.platform == 'Windows'
-        run: flutter test --no-pub test/windows_storage_test.dart
+        run: flutter test --no-pub test/windows_storage_test.dart test/cloud_recovery_test.dart
 
       - name: Prepare Android signing
         if: matrix.platform == 'Android'

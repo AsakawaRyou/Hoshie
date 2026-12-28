@@ -97,9 +97,10 @@ Future<void> saveCloudRate(CloudRate rate) async {
   }, conflictAlgorithm: ConflictAlgorithm.replace);
 }
 
-Future<void> reserveCloudRequest() async {
+Future<void> reserveCloudRequest({void Function()? checkCancelled}) async {
   final db = await _budgetDb();
   while (true) {
+    checkCancelled?.call();
     final delay = await db.transaction<int>((txn) async {
       final rate = await _readRate(txn);
       if (!rate.enabled) {

@@ -67,10 +67,22 @@ Future<CloudMap?> _config() async {
   return text == null ? null : _strings(jsonDecode(text));
 }
 
-Future<void> _makeState(Database db) =>
-    db.execute('''CREATE TABLE IF NOT EXISTS cloud_link(
+Future<void> _makeState(Database db) async {
+  await db.execute('''CREATE TABLE IF NOT EXISTS cloud_link(
   id INTEGER PRIMARY KEY CHECK(id=1),pair TEXT NOT NULL,generation TEXT NOT NULL,
   dataset TEXT NOT NULL,baseline TEXT NOT NULL,lastSync INTEGER NOT NULL)''');
+  // Local only. A cancelled PUT may have reached the server even when the
+  // client never received its response. Keep the last confirmed link intact.
+  await db.execute('''CREATE TABLE IF NOT EXISTS cloud_pending(
+    id INTEGER PRIMARY KEY CHECK(id=1), attempt TEXT NOT NULL,
+    pair TEXT NOT NULL, generation TEXT NOT NULL, localHash TEXT NOT NULL,
+    beforeHash TEXT, afterHash TEXT NOT NULL)''');
+}
+
+String _indexHash(CloudMap index) => _jsonHash({
+  for (final key in index.keys.toList()..sort()) key: index[key],
+});
+
 Future<String> _fingerprint(DatabaseExecutor db) async => _jsonHash([
   await db.query('local_dataset'),
   await db.query(
@@ -80,6 +92,7 @@ Future<String> _fingerprint(DatabaseExecutor db) async => _jsonHash([
   ),
   await db.query('settings', orderBy: 'key'),
   await db.query('cloud_link'),
+  await db.query('cloud_pending'),
 ]);
 
 class CloudPack {
@@ -174,7 +187,10 @@ Future<CloudPack> _pack(Snapshot data, Directory folder, CloudMap ids) async {
 class CloudChoice implements Exception {
   final String token;
   final bool initial;
-  CloudChoice(this.token, this.initial);
+  final bool unconfirmed;
+  CloudChoice(this.token, this.initial, {this.unconfirmed = false});
+
+  String get status => unconfirmed ? 'unconfirmed' : initial ? 'review' : 'conflict';
 }
 
 Future<List<int>> _fetch(
@@ -333,8 +349,9 @@ Future<bool> runCloud(
   void Function(bool)? onIndexStart,
 }) async {
   await _makeState(db);
-  final fingerprint = await _fingerprint(db);
+  var fingerprint = await _fingerprint(db);
   final links = await db.query('cloud_link');
+  final pending = await db.query('cloud_pending');
   final generation =
       (await db.query('local_dataset')).single['generation'] as String;
   final link =
@@ -353,6 +370,7 @@ Future<bool> runCloud(
   final head = !background && link == null
       ? await retryIndexRequest(() => remote.read(_indexName))
       : await remote.read(_indexName);
+  if (remote is RemoteFiles) remote.checkCancelled();
   if (!compatible && head != null && !strongTag(head.tag)) {
     throw const CloudIssue('etag');
   }
@@ -424,9 +442,11 @@ Future<bool> runCloud(
         })
       : remote;
   await guard(db);
+  if (remote is RemoteFiles) remote.checkCancelled();
+  final headHash = head == null ? null : cloudHash(head.bytes);
   final token = _jsonHash([
     fingerprint,
-    head == null ? null : cloudHash(head.bytes),
+    headHash,
     compatible ? null : head?.tag,
     cloud,
     local.map,
@@ -448,6 +468,21 @@ Future<bool> runCloud(
       throw CloudChoice(token, true);
     }
   } else {
+    // A local revert (or deletion of a new row) looks unchanged against the
+    // old baseline. Do not silently pull the interrupted upload over it.
+    if (pending.isNotEmpty) {
+      final write = pending.single;
+      final before = write['beforeHash'] == headHash;
+      final after = write['afterHash'] == headHash;
+      // Even equal copies can be stale if the server still shows the old
+      // index and the user reverted the local edit while the PUT was pending.
+      if (write['pair'] == config['pair'] &&
+          write['generation'] == generation &&
+          (before || !mapEquals(local.map, cloud)) &&
+          (write['localHash'] != _indexHash(local.map) || (!before && !after))) {
+        throw CloudChoice(token, false, unconfirmed: true);
+      }
+    }
     try {
       next = mergeIndex(base, local.map, cloud);
     } on CloudIssue {
@@ -528,6 +563,22 @@ Future<bool> runCloud(
           !canApply()) {
         throw const CloudIssue('changed');
       }
+      // Commit the recovery record before sending head.json. A second worker
+      // with the old fingerprint cannot publish or acknowledge this attempt.
+      if (remote is RemoteFiles) remote.checkCancelled();
+      await db.transaction((t) async {
+        await guard(t);
+        await t.insert('cloud_pending', {
+          'id': 1,
+          'attempt': cloudNonce(),
+          'pair': config['pair'],
+          'generation': generation,
+          'localHash': _indexHash(local.map),
+          'beforeHash': headHash,
+          'afterHash': cloudHash(bytes),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+        fingerprint = await _fingerprint(t);
+      });
       // Once publication starts a timeout may mean success. Only a definite
       // conditional rejection proves the new names are still private.
       final candidates = unpublished.toList();
@@ -564,6 +615,7 @@ Future<bool> runCloud(
         'baseline': jsonEncode(next),
         'lastSync': DateTime.now().millisecondsSinceEpoch,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
+      await t.delete('cloud_pending');
     }
 
     if (pull) {
@@ -656,8 +708,8 @@ void hoshieWorker() {
       }
       await record(null);
       return true;
-    } on CloudChoice {
-      await record('conflict');
+    } on CloudChoice catch (choice) {
+      await record(choice.status);
       return true;
     } on CloudIssue catch (e) {
       // A background pull is deferred normally until a safe screen opens.
@@ -706,6 +758,19 @@ bool canInitializeCloud({
     ].every((name) => records[name]?.isEmpty == true);
 
 class CloudRunner extends ChangeNotifier {
+  RemoteFiles? _syncRemote;
+  bool _editingConnection = false;
+
+  void beginConnectionEdit() {
+    _editingConnection = true;
+    _syncRemote?.cancel();
+  }
+
+  void endConnectionEdit() {
+    _editingConnection = false;
+    retryWhenVisible();
+  }
+
   String? _lastNotice;
   String? _pendingNotice;
 
@@ -906,6 +971,8 @@ class CloudRunner extends ChangeNotifier {
   }
 
   String indexPhase = '';
+  bool get connecting => indexPhase == 'connectDav' || indexPhase == 'connectS3';
+  bool get blockingTransfer => indexPhase.isNotEmpty && !connecting;
   CloudMap? config;
   bool busy = false;
   String status = '';
@@ -965,27 +1032,45 @@ class CloudRunner extends ChangeNotifier {
             (state == AppLifecycleState.inactive || state == AppLifecycleState.hidden));
   }
 
-  Future<void> tick(
+  // Only a completed transfer can report success. A queued or skipped tick
+  // must not inherit the previous sync's status.
+  Future<String> tick(
     _HomeState home, {
     bool force = false,
     bool manual = false,
   }) async {
+    if (_editingConnection) return 'cancelled';
+    // A manual refresh can arrive before the desktop lifecycle or the
+    // surface registry is ready. Recheck the route after every async gap.
+    bool manualHome() {
+      if (!manual || !home.mounted || !home.allowsCloudUpload) return false;
+      final state = WidgetsBinding.instance.lifecycleState;
+      if (!_canSync &&
+          !(_windows && (state == null || state == AppLifecycleState.detached))) {
+        return false;
+      }
+      final route = ModalRoute.of(home.context);
+      if (route == null || !route.isCurrent) return false;
+      surfaces[home] = route;
+      return true;
+    }
+
     if (!home.mounted ||
         config == null ||
         (paused && !manual) ||
-        !_canSync) {
-      return;
+        (!_canSync && !manualHome())) {
+      return config == null ? 'off' : 'notStarted';
     }
     if (busy || checking) {
       _queued = _queued || force;
-      return;
+      return 'busy';
     }
     final requested =
         force || _queued || (_waitingForPull && activeSurface != null);
-    if (_waitingForPull && !requested) return;
-    if (uploadSurface == null && requested) {
+    if (_waitingForPull && !requested) return 'deferredPull';
+    if (requested && uploadSurface == null && !manualHome()) {
       _queued = true;
-      return;
+      return 'notStarted';
     }
     _queued = false;
     if (activeSurface != null) _waitingForPull = false;
@@ -995,31 +1080,32 @@ class CloudRunner extends ChangeNotifier {
       final db = home.widget.db;
       final now = DateTime.now();
       if (!requested && now.isBefore(next)) {
-        return;
+        return 'notStarted';
       }
       attempted = true;
       if (requested && !manual) await _readWorkerNotice();
       await statusFrom(db);
+      if (_editingConnection) return 'cancelled';
       if (busy || config == null || !home.mounted) {
-        return;
+        return busy ? 'busy' : 'notStarted';
       }
       final minutes = int.parse(config!['minutes']!);
       final due =
           minutes > 0 &&
           (last == null || now.difference(last!).inMinutes >= minutes);
       if (!requested && !due && pending == 0 && status.isEmpty) {
-        return;
+        return 'notStarted';
       }
       bool safe() => home.mounted && activeSurface != null;
-      if (uploadSurface == null) {
+      if (uploadSurface == null && !manualHome()) {
         _queued = true;
-        return;
+        return 'notStarted';
       }
       if (last == null || config?['folder'] != 'hoshie-app-data') {
         status = 'review';
         paused = true;
         notifyListeners();
-        return;
+        return status;
       }
       final changed = await transfer(
         db,
@@ -1044,22 +1130,29 @@ class CloudRunner extends ChangeNotifier {
         home.widget.refreshLanguage();
         await home.reload();
       }
-    } on CloudChoice {
-      status = 'conflict';
+      return 'done';
+    } on CloudChoice catch (choice) {
+      status = choice.status;
       paused = true;
+      return status;
     } catch (e) {
+      if (e is CloudIssue && e.code == 'cancelled') {
+        attempted = false;
+        return 'cancelled';
+      }
       if (e is CloudIssue && e.code == 'review') {
         // Do not replace local data underneath an open editor.
         _waitingForPull = true;
         if (uploadSurface != null && activeSurface == null) {
           status = 'deferredPull';
         }
-        return;
+        return 'deferredPull';
       }
       status = _errorCode(e);
       if (status == 'missing') {
         paused = true;
       }
+      return status;
     } finally {
       if (attempted && status.isNotEmpty) {
         next = DateTime.now().add(const Duration(seconds: 60));
@@ -1078,14 +1171,17 @@ class CloudRunner extends ChangeNotifier {
     busy = true;
     notifyListeners();
     final remote = RemoteFiles(configToSave);
+    _syncRemote = remote;
     try {
       await remote.probe();
+      remote.checkCancelled();
       await _saveCloudConfig(configToSave);
       config = configToSave;
       if (!paused) {
         status = '';
       }
     } finally {
+      _syncRemote = null;
       remote.close();
       busy = false;
       notifyListeners();
@@ -1110,11 +1206,13 @@ class CloudRunner extends ChangeNotifier {
     busy = true;
     notifyListeners();
     final remote = RemoteFiles(c);
+    _syncRemote = remote;
     try {
       if (setup) {
         indexPhase = _connecting(c);
         notifyListeners();
         await remote.probe();
+        if (!safe()) throw const CloudIssue('review');
       }
       final changed = await runCloud(
         db,
@@ -1134,6 +1232,7 @@ class CloudRunner extends ChangeNotifier {
           indexProgress.value = (done, total);
         },
         onIndexStart: (rebuild) {
+          if (!safe()) throw const CloudIssue('review');
           indexProgress.value = (0, 0);
           indexPhase = rebuild ? 'indexRebuilding' : 'indexCreating';
           notifyListeners();
@@ -1164,6 +1263,7 @@ class CloudRunner extends ChangeNotifier {
       }
       return changed;
     } finally {
+      _syncRemote = null;
       indexPhase = '';
       indexProgress.value = (0, 0);
       remote.close();

@@ -9,6 +9,7 @@ import 'package:flutter/gestures.dart'
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hoshie/cloud_transport.dart' show CloudIssue;
 import 'package:hoshie/main.dart'
     show
         Hoshie,
@@ -61,6 +62,56 @@ class _Db extends Fake implements Database, Transaction {
     return super.noSuchMethod(call);
   }
 }
+
+class _RefreshDb extends _Db {
+  @override
+  Future<void> execute(String sql, [List<Object?>? arguments]) async {}
+
+  @override
+  dynamic noSuchMethod(Invocation call) {
+    if (call.memberName == #query || call.memberName == #rawQuery) {
+      final sql = call.positionalArguments.first;
+      if (sql == 'local_dataset' ||
+          sql == 'cloud_link' ||
+          sql.toString().startsWith('SELECT lastSync FROM cloud_link')) {
+        return Future.value(<RowData>[
+          {
+            'generation': 'local',
+            'pair': 'test',
+            'baseline': '{}',
+            'lastSync': 1,
+          },
+        ]);
+      }
+    }
+    return super.noSuchMethod(call);
+  }
+}
+
+class _OfflineClient extends Fake implements HttpClient {
+  Object issue = const SocketException('offline');
+  final requests = <String>[];
+  @override
+  Duration? connectionTimeout;
+  @override
+  bool autoUncompress = true;
+  @override
+  Future<HttpClientRequest> openUrl(String method, Uri url) async {
+    requests.add('$method ${url.pathSegments.last}');
+    throw issue;
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+const _refreshConfig = {
+  'kind': 'WebDAV',
+  'url': 'https://example.invalid/dav/',
+  'pair': 'test',
+  'folder': 'hoshie-app-data',
+  'minutes': '0',
+};
 
 class _MenuDb extends _Db {
   _MenuDb(this.grid);
@@ -273,6 +324,104 @@ void main() {
       });
     }
   }
+  testWidgets('Windows 首页同步页面尚未登记时，点击刷新仍会尝试同步', (tester) async {
+    final previous = initialized;
+    initialized = true;
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    FlutterSecureStorage.setMockInitialValues({'hoshie.autoCheckUpdates': '0'});
+    try {
+      final db = _RefreshDb();
+      await tester.pumpWidget(Hoshie(db, Directory('.'), 0));
+      await tester.pumpAndSettle();
+      cloudRunner.timer?.cancel();
+      final client = _OfflineClient();
+      cloudRunner.config = _refreshConfig;
+      await tester.pumpWidget(Hoshie(db, Directory('.'), 0));
+      await tester.pumpAndSettle();
+      cloudRunner.surfaces.remove(tester.state(find.byType(Home)));
+      expect(cloudRunner.uploadSurface, isNull);
+      await HttpOverrides.runZoned(
+        () => tester.tap(find.byIcon(Icons.sync_rounded)),
+        createHttpClient: (_) => client,
+      );
+      await tester.pumpAndSettle();
+      expect(client.requests, ['GET head.json']);
+      expect(find.textContaining('同步失败'), findsOneWidget);
+      expect(find.textContaining('未开始同步'), findsNothing);
+      expect(find.text('同步完成'), findsNothing);
+      cloudRunner.status = '';
+      for (final state in const [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.detached,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      expect(cloudRunner.uploadSurface, isNull);
+      await HttpOverrides.runZoned(
+        () => tester.sendKeyEvent(LogicalKeyboardKey.f5),
+        createHttpClient: (_) => client,
+      );
+      await tester.idle();
+      expect(client.requests, ['GET head.json', 'GET head.json']);
+      expect(cloudRunner.status, 'failed');
+      expect(cloudRunner.activeSurface, isNull);
+    } finally {
+      cloudRunner.config = null;
+      cloudRunner.last = null;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpWidget(const SizedBox());
+      cloudRunner.status = '';
+      cloudRunner.clearNotices();
+      initialized = previous;
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('Windows F5 遇到网络错误、延迟拉取时不误报同步完成', (tester) async {
+    final previous = initialized;
+    initialized = true;
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    FlutterSecureStorage.setMockInitialValues({'hoshie.autoCheckUpdates': '0'});
+    final db = _RefreshDb();
+    try {
+      await tester.pumpWidget(Hoshie(db, Directory('.'), 0));
+      await tester.pumpAndSettle();
+      cloudRunner.timer?.cancel();
+      final client = _OfflineClient();
+      cloudRunner.config = _refreshConfig;
+      Future<bool> refresh() => HttpOverrides.runZoned(
+        () => tester.sendKeyEvent(LogicalKeyboardKey.f5),
+        createHttpClient: (_) => client,
+      );
+      cloudRunner.status = '';
+      await refresh();
+      await tester.pumpAndSettle();
+      expect(client.requests, ['GET head.json']);
+      expect(find.textContaining('同步失败'), findsOneWidget);
+      expect(find.text('同步完成'), findsNothing);
+      cloudRunner.status = '';
+      cloudRunner.paused = true;
+      client.issue = const CloudIssue('review');
+      await refresh();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('返回设置或主页'), findsOneWidget);
+      expect(find.text('同步完成'), findsNothing);
+    } finally {
+      await tester.pumpWidget(const SizedBox());
+      cloudRunner.config = null;
+      cloudRunner.last = null;
+      cloudRunner.paused = false;
+      cloudRunner.status = '';
+      cloudRunner.clearNotices();
+      initialized = previous;
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
   testWidgets('Windows 暗色普通提示使用深色药丸，3 秒后关闭', (tester) async {
     final previous = initialized;
     initialized = true;

@@ -130,6 +130,13 @@ String _c(String k) {
     'test': ['测试连接', '測試連線', 'Test connection', '接続テスト'],
     'ok': ['连接测试成功', '連線測試成功', 'Connection verified', '接続できました'],
     'done': ['同步完成', '同步完成', 'Synced', '同期しました'],
+    'cancelled': ['同步已取消', '同步已取消', 'Sync cancelled', '同期をキャンセルしました'],
+    'notStarted': [
+      '同步未能启动，请稍后重试',
+      '同步未能啟動，請稍後重試',
+      'Sync could not start. Please try again shortly.',
+      '同期を開始できませんでした。しばらくしてから再試行してください。',
+    ],
     'pending': ['待同步', '待同步', 'Pending', '未同期'],
     'disconnect': ['断开连接', '中斷連線', 'Disconnect', '接続解除'],
     'keep': [
@@ -155,6 +162,12 @@ String _c(String k) {
       '偵測到衝突，已暫停自動同步',
       'Sync paused due to a conflict',
       '競合により自動同期を停止しました',
+    ],
+    'unconfirmed': [
+      '上次云端写入未确认，已暂停自动同步。请先备份，再手动核对。',
+      '上次雲端寫入未確認，已暫停自動同步。請先備份，再手動核對。',
+      'The last cloud write is unconfirmed. Auto-sync is paused. Back up before reviewing both copies.',
+      '前回の書き込みを確認できないため自動同期を停止しました。バックアップ後に両方のデータを確認してください。',
     ],
     'choose': [
       '云端已有数据。请选择要保留的一方，或取消并先备份。',
@@ -433,19 +446,24 @@ class _CloudPageState extends State<CloudPage>
       true;
   Future<void> editConnection() async {
     final current = runner.config;
-    if (working || runner.busy || runner.checking || current == null) {
+    if (current == null) {
       return;
     }
-    final saved = await Navigator.push<bool>(
-      context,
-      MaterialPageRoute<bool>(
-        builder: (_) =>
-            _ConnectionEditor(widget.db, Map<String, String>.of(current)),
-      ),
-    );
-    if (saved == true && mounted) {
-      setState(() => notice = '');
-      message(context, _editCloudLabel('saved'));
+    runner.beginConnectionEdit();
+    try {
+      final saved = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute<bool>(
+          builder: (_) =>
+              _ConnectionEditor(widget.db, Map<String, String>.of(current)),
+        ),
+      );
+      if (saved == true && mounted) {
+        setState(() => notice = '');
+        message(context, _editCloudLabel('saved'));
+      }
+    } finally {
+      runner.endConnectionEdit();
     }
   }
 
@@ -485,7 +503,7 @@ class _CloudPageState extends State<CloudPage>
     }
   }
 
-  Widget modePicker(CloudMap cfg, TextStyle? style) {
+  Widget modePicker(CloudMap cfg, TextStyle? style, bool busy) {
     final selected = usesCompatibility(cfg) ? 'compatible' : 'standard';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -499,7 +517,7 @@ class _CloudPageState extends State<CloudPage>
                 key: ValueKey('cloud-mode-$mode'),
                 label: Text(_c(mode)),
                 selected: selected == mode,
-                onSelected: (_) => selectMode(mode),
+                onSelected: busy ? null : (_) => selectMode(mode),
               ),
           ],
         ),
@@ -606,15 +624,18 @@ class _CloudPageState extends State<CloudPage>
           throw const CloudIssue('localPresent');
         }
         runner.paused = true;
-        runner.status = choice.initial ? 'review' : 'conflict';
-        if (!mounted) {
+        runner.status = choice.status;
+        if (!mounted || ModalRoute.of(context)?.isCurrent != true) {
           return;
         }
         final direction = await showDialog<String>(
           context: context,
           builder: (c) => AlertDialog(
             title: Text(_c(choice.initial ? 'sync' : 'conflict')),
-            content: Text(_c('choose')),
+            content: Text([
+              if (choice.unconfirmed) _c('unconfirmed'),
+              _c('choose'),
+            ].join('\n\n')),
             actions: [
               for (final d in ['download', 'upload'])
                 TextButton(
@@ -694,17 +715,18 @@ class _CloudPageState extends State<CloudPage>
       final s3 = cfg['kind'] == 'S3';
       final style = Theme.of(context).textTheme.bodySmall;
       return PopScope(
-        canPop: !busy,
+        canPop: !runner.blockingTransfer,
         child: Scaffold(
           appBar: AppBar(title: Text(_c('sync'))),
           body: SafeArea(
             child: AbsorbPointer(
-              absorbing: busy,
+              absorbing: busy && first,
               child: ListView(
                 padding: const EdgeInsets.all(20),
                 children: [
-                  if (busy && runner.indexPhase.isEmpty)
+                  if (busy && !runner.blockingTransfer)
                     const LinearProgressIndicator(),
+                  if (runner.connecting) Text(_c(runner.indexPhase)),
                   if (first) ...[
                     Wrap(
                       spacing: 10,
@@ -736,7 +758,7 @@ class _CloudPageState extends State<CloudPage>
                     field('directory', _c('directory')),
                     field('user', s3 ? 'Access Key ID' : _c('user')),
                     field('secret', s3 ? 'Secret Access Key' : _c('password')),
-                    modePicker(cfg, style),
+                    modePicker(cfg, style, busy),
                     Text(_c('privacy'), style: style),
                     TextButton(
                       onPressed: () => act('test'),
@@ -752,7 +774,7 @@ class _CloudPageState extends State<CloudPage>
                       Align(
                         alignment: AlignmentDirectional.centerStart,
                         child: TextButton.icon(
-                          onPressed: busy ? null : editConnection,
+                          onPressed: editConnection,
                           icon: const Icon(Icons.edit_outlined, size: 18),
                           label: Text(_editCloudLabel('edit')),
                         ),
@@ -766,12 +788,15 @@ class _CloudPageState extends State<CloudPage>
                     ),
                   ],
                   const SizedBox(height: 16),
-                  if (!first && !migrating) modePicker(cfg, style),
+                  if (!first && !migrating) modePicker(cfg, style, busy),
                   if (!migrating)
-                    menu<String>(_c('interval'), cfg['minutes']!, {
-                      for (final n in [15, 30, 60, 180, 360, 720, 1440, 0])
-                        '$n': n == 0 ? _c('never') : '$n ${_c('minutes')}',
-                    }, (v) => act('interval', minutes: v)),
+                    AbsorbPointer(
+                      absorbing: busy,
+                      child: menu<String>(_c('interval'), cfg['minutes']!, {
+                        for (final n in [15, 30, 60, 180, 360, 720, 1440, 0])
+                          '$n': n == 0 ? _c('never') : '$n ${_c('minutes')}',
+                      }, (v) => act('interval', minutes: v)),
+                    ),
                   const SizedBox(height: 10),
                   Text(_c(Platform.isWindows ? 'windowsHint' : 'hint'), style: style),
                   const SizedBox(height: 8),
@@ -788,7 +813,7 @@ class _CloudPageState extends State<CloudPage>
                           ),
                   ),
                   const SizedBox(height: 20),
-                  if (notice.isNotEmpty || runner.status.isNotEmpty)
+                  if (!busy && (notice.isNotEmpty || runner.status.isNotEmpty))
                     Padding(
                       padding: const EdgeInsets.only(bottom: 12),
                       child: Text(
@@ -796,7 +821,7 @@ class _CloudPageState extends State<CloudPage>
                       ),
                     ),
                   FilledButton(
-                    onPressed: () => act('run'),
+                    onPressed: busy ? null : () => act('run'),
                     child: Text(
                       _c(
                         first
@@ -809,7 +834,7 @@ class _CloudPageState extends State<CloudPage>
                   ),
                   if (!first)
                     TextButton(
-                      onPressed: () => act('disconnect'),
+                      onPressed: busy ? null : () => act('disconnect'),
                       child: Text(_c('disconnect')),
                     ),
                 ],

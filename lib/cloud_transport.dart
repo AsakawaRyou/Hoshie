@@ -95,7 +95,35 @@ class RemoteFiles implements ReclaimableStorage {
     ..autoUncompress = false;
   RemoteFiles(this.config);
   bool get s3 => config['kind'] == 'S3';
-  void close() => _client.close(force: true);
+  final _pending = <Completer<CloudFile?>>{};
+  bool _cancelled = false;
+  bool _sendingIndex = false;
+  bool _cancelAfterIndex = false;
+
+  void checkCancelled() {
+    if (_cancelled) throw const CloudIssue('cancelled');
+  }
+
+  void cancel() {
+    if (_cancelled) return;
+    // Once the index body is on the wire, closing the socket cannot undo
+    // publication. Let this request finish, but start no further requests.
+    if (_sendingIndex) {
+      _cancelAfterIndex = true;
+      return;
+    }
+    _cancelled = true;
+    // Closing sockets alone cannot interrupt DNS or a rate-limit wait.
+    for (final request in _pending) {
+      request.completeError(const CloudIssue('cancelled'));
+    }
+    _client.close(force: true);
+  }
+
+  void close() {
+    if (!_cancelled) _client.close(force: true);
+  }
+
   void _sign(HttpClientRequest r, List<int> data) {
     final user = config['user']!, secret = config['secret']!;
     if (!s3) {
@@ -151,9 +179,37 @@ class RemoteFiles implements ReclaimableStorage {
     String? match,
     bool create = false,
   }) async {
+    checkCancelled();
+    final stop = Completer<CloudFile?>();
+    _pending.add(stop);
+    try {
+      return await Future.any([
+        stop.future,
+        _request(method, key, data, match, create),
+      ]);
+    } finally {
+      _pending.remove(stop);
+      if (method == 'PUT' && key == 'head.json') {
+        _sendingIndex = false;
+        if (_cancelAfterIndex) cancel();
+      }
+    }
+  }
+
+  Future<CloudFile?> _request(
+    String method,
+    String key,
+    List<int> data,
+    String? match,
+    bool create,
+  ) async {
     final req = await _client
         .openUrl(method, root.resolve(key))
         .timeout(const Duration(seconds: 25));
+    if (_cancelled) {
+      req.abort();
+      checkCancelled();
+    }
     req.followRedirects = false;
     if (method == 'GET' && usesCompatibility(config)) {
       req.headers.set('Cache-Control', 'no-cache');
@@ -169,11 +225,13 @@ class RemoteFiles implements ReclaimableStorage {
     }
     _sign(req, data);
     try {
-      await reserveCloudRequest();
+      await reserveCloudRequest(checkCancelled: checkCancelled);
+      checkCancelled();
     } catch (_) {
       req.abort();
       rethrow;
     }
+    if (method == 'PUT' && key == 'head.json') _sendingIndex = true;
     if (data.isNotEmpty) {
       req.add(data);
     }

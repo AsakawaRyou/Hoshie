@@ -236,13 +236,35 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
               if (notice.isNotEmpty)
                 Semantics(liveRegion: true, child: Text(notice)),
               const SizedBox(height: 12),
-              FilledButton(
-                onPressed: working ? null : () => submit(true),
-                child: Text(_editCloudLabel('save')),
-              ),
-              TextButton(
-                onPressed: working ? null : () => submit(false),
-                child: Text(_c('test')),
+              ListenableBuilder(
+                listenable: cloudRunner,
+                builder: (context, _) {
+                  final busy =
+                      working || cloudRunner.busy || cloudRunner.checking;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (busy) ...[
+                        const LinearProgressIndicator(),
+                        Text(
+                          _c(
+                            cloudRunner.connecting
+                                ? cloudRunner.indexPhase
+                                : 'busy',
+                          ),
+                        ),
+                      ],
+                      FilledButton(
+                        onPressed: busy ? null : () => submit(true),
+                        child: Text(_editCloudLabel('save')),
+                      ),
+                      TextButton(
+                        onPressed: busy ? null : () => submit(false),
+                        child: Text(_c('test')),
+                      ),
+                    ],
+                  );
+                },
               ),
             ],
           ),

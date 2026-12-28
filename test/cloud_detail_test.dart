@@ -70,6 +70,8 @@ class _Data extends Fake implements Database, Transaction {
         ]);
       case #update:
         return Future<int>.value(1);
+      case #delete:
+        return Future<int>.value(tables.remove(args.first)?.length ?? 0);
       case #insert:
         tables[args.first as String] = [args[1] as RowData];
         return Future<int>.value(1);

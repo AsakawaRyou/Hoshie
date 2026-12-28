@@ -486,8 +486,10 @@ class _HoshieState extends State<Hoshie> {
               ),
             )
           : child,
-      builder: (context, page) =>
-          CloudIndexProgress(phase: cloudRunner.indexPhase, child: page!),
+      builder: (context, page) => CloudIndexProgress(
+        phase: cloudRunner.blockingTransfer ? cloudRunner.indexPhase : '',
+        child: page!,
+      ),
     ),
     localizationsDelegates: _localizations,
     supportedLocales: locales,
@@ -1687,14 +1689,11 @@ class _HomeState extends State<Home>
       return;
     }
     if (_windows) _syncMessage(context, tr('正在同步…'));
-    await cloudRunner.tick(this, force: true, manual: true);
+    final result = await cloudRunner.tick(this, force: true, manual: true);
     if (!mounted || (!_windows && ModalRoute.of(context)?.isCurrent != true)) {
       return;
     }
-    _syncMessage(
-      context,
-      _c(cloudRunner.status.isEmpty ? 'done' : cloudRunner.status),
-    );
+    _syncMessage(context, _c(result));
   }
 
   Widget _cloudTabs(Widget tabs) => ListenableBuilder(
