@@ -106,6 +106,8 @@ class RemoteFiles implements ReclaimableStorage {
   bool get s3 => config['kind'] == 'S3';
   final _pending = <Completer<CloudFile?>>{};
   bool _cancelled = false;
+  bool _unauthorized = false;
+  bool get unauthorized => _unauthorized;
   bool _sendingIndex = false;
   bool _cancelAfterIndex = false;
 
@@ -189,6 +191,8 @@ class RemoteFiles implements ReclaimableStorage {
     bool create = false,
   }) async {
     checkCancelled();
+    // Cleanup may be best-effort, but must not retry rejected credentials.
+    if (_unauthorized) throw const CloudIssue('HTTP 401');
     final stop = Completer<CloudFile?>();
     _pending.add(stop);
     try {
@@ -196,6 +200,9 @@ class RemoteFiles implements ReclaimableStorage {
         stop.future,
         _request(method, key, data, match, create),
       ]);
+    } on CloudIssue catch (e) {
+      if (e.code == 'HTTP 401') _unauthorized = true;
+      rethrow;
     } finally {
       _pending.remove(stop);
       if (method == 'PUT' && key == 'head.json') {

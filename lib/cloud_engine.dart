@@ -20,6 +20,22 @@ const _vault = FlutterSecureStorage();
 const _slot = 'hoshie.pre.cloud';
 const _task = 'hoshie.cloud.periodic';
 const _workerNotice = 'hoshie.cloud.workerNotice';
+
+// Shared by foreground sync and the Android worker. A verified edit gets a
+// new revision so a late 401 from an old worker cannot block new credentials.
+String _authKey(CloudMap c) =>
+    'hoshie.cloud.unauthorized.${c['authRevision'] ?? c['pair']}';
+
+Future<bool> cloudAuthPaused(CloudMap c) async =>
+    await _vault.read(key: _authKey(c)) == '1';
+
+Future<void> _pauseAuth(CloudMap c) =>
+    _vault.write(key: _authKey(c), value: '1');
+
+Future<void> _clearAuthPause(CloudMap c) async {
+  if (await cloudAuthPaused(c)) await _vault.delete(key: _authKey(c));
+}
+
 const _indexName = 'head.json';
 final _digestName = RegExp(r'^[0-9a-f]{64}$');
 final _identity = RegExp(r'^[0-9a-f]{32}$');
@@ -763,6 +779,7 @@ void hoshieWorker() {
       if (c == null || c['minutes'] == '0' || c['pair'] != input?['pair']) {
         return true;
       }
+      if (await cloudAuthPaused(c)) return true;
       final db = await openStore();
       final remote = RemoteFiles(c);
       try {
@@ -776,6 +793,7 @@ void hoshieWorker() {
         );
       } finally {
         remote.close();
+        if (remote.unauthorized) await _pauseAuth(c);
       }
       await record(null);
       return true;
@@ -783,6 +801,9 @@ void hoshieWorker() {
       await record(choice.status);
       return true;
     } on CloudIssue catch (e) {
+      // The durable pause is also the foreground notice. Do not enqueue a
+      // WorkManager retry or leave a stale notice after a credential edit.
+      if (e.code == 'HTTP 401') return true;
       // A background pull is deferred normally until a safe screen opens.
       if (e.code != 'review') await record(e.code);
       return e.code == 'review' || e.code == 'missing';
@@ -831,6 +852,28 @@ bool canInitializeCloud({
 class CloudRunner extends ChangeNotifier {
   RemoteFiles? _syncRemote;
   bool _editingConnection = false;
+  bool _authPaused = false;
+  bool _reviewPaused = false;
+  bool get paused => _authPaused || _reviewPaused;
+  set paused(bool value) {
+    _reviewPaused = value;
+    if (!value) _authPaused = false;
+  }
+
+  void _stopForAuth() {
+    _authPaused = true;
+    _queued = false;
+    status = 'authPaused';
+  }
+
+  Future<void> _rememberUnauthorized(CloudMap c) async {
+    _stopForAuth();
+    try {
+      await _pauseAuth(c);
+    } catch (_) {
+      // Keep this session paused even if secure storage is unavailable.
+    }
+  }
 
   void beginConnectionEdit() {
     _editingConnection = true;
@@ -996,8 +1039,16 @@ class CloudRunner extends ChangeNotifier {
       if (!active() || !mapEquals(config, original)) {
         throw const CloudIssue('changed');
       }
+      updated['authRevision'] = cloudNonce();
       await _saveCloudConfig(updated);
       config = updated;
+      _authPaused = false;
+      clearNotices();
+      try {
+        await _clearAuthPause(original);
+      } catch (_) {
+        // The old revision is no longer used.
+      }
       if (!same) {
         paused = true;
         last = null;
@@ -1010,6 +1061,9 @@ class CloudRunner extends ChangeNotifier {
       } else if (!paused) {
         status = '';
         next = DateTime.now();
+      } else if (status == 'authPaused') {
+        // Verification must not clear an independent data review.
+        status = 'review';
       }
       return true;
     } finally {
@@ -1051,7 +1105,7 @@ class CloudRunner extends ChangeNotifier {
   DateTime? last;
   Timer? timer;
   DateTime next = DateTime.now();
-  bool checking = false, paused = false;
+  bool checking = false;
   Future<void> statusFrom(Database db) async {
     await _makeState(db);
     final rows = await db.rawQuery(
@@ -1168,6 +1222,11 @@ class CloudRunner extends ChangeNotifier {
       if (!requested && !due && pending == 0 && status.isEmpty) {
         return 'notStarted';
       }
+      if (!manual && await cloudAuthPaused(config!)) {
+        _stopForAuth();
+        return status;
+      }
+      if (_editingConnection || !home.mounted) return 'cancelled';
       bool safe() => home.mounted && activeSurface != null;
       if (uploadSurface == null && !manualHome()) {
         _queued = true;
@@ -1184,6 +1243,7 @@ class CloudRunner extends ChangeNotifier {
         home.widget.folder,
         config!,
         safe,
+        automatic: !manual,
         confirmMissing: () async {
           if (!safe()) {
             return false;
@@ -1202,7 +1262,7 @@ class CloudRunner extends ChangeNotifier {
         home.widget.refreshLanguage();
         await home.reload();
       }
-      return 'done';
+      return _authPaused ? status : 'done';
     } on CloudChoice catch (choice) {
       status = choice.status;
       paused = true;
@@ -1219,6 +1279,9 @@ class CloudRunner extends ChangeNotifier {
           status = 'deferredPull';
         }
         return 'deferredPull';
+      }
+      if (e is CloudIssue && e.code == 'HTTP 401' && _authPaused) {
+        return 'authPaused';
       }
       status = _errorCode(e);
       if (status == 'missing') {
@@ -1255,6 +1318,7 @@ class CloudRunner extends ChangeNotifier {
     } finally {
       _syncRemote = null;
       remote.close();
+      if (remote.unauthorized) await _rememberUnauthorized(configToSave);
       busy = false;
       notifyListeners();
       retryWhenVisible();
@@ -1267,6 +1331,7 @@ class CloudRunner extends ChangeNotifier {
     CloudMap c,
     bool Function() safe, {
     bool setup = false,
+    bool automatic = false,
     bool onboarding = false,
     String? direction,
     String? approved,
@@ -1321,6 +1386,17 @@ class CloudRunner extends ChangeNotifier {
         config = c;
       }
       await statusFrom(db);
+      if (!automatic && !setup && !remote.unauthorized) {
+        try {
+          await _clearAuthPause(c);
+        } catch (_) {
+          // A storage error cannot undo an already committed transfer.
+          if (_authPaused) {
+            status = 'authPauseStorage';
+            return changed;
+          }
+        }
+      }
       paused = false;
       status = '';
       clearNotices();
@@ -1339,6 +1415,7 @@ class CloudRunner extends ChangeNotifier {
       indexPhase = '';
       indexProgress.value = (0, 0);
       remote.close();
+      if (remote.unauthorized && !setup) await _rememberUnauthorized(c);
       busy = false;
       notifyListeners();
       retryWhenVisible();

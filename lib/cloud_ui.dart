@@ -20,6 +20,18 @@ String _c(String k) {
       'Cloud sync authentication failed (HTTP 401). Check your credentials.',
       'クラウド同期の認証に失敗しました（HTTP 401）。認証情報を確認してください。',
     ],
+    'authPaused': [
+      '认证失败（HTTP 401），已暂停自动同步。请检查凭据后手动同步或编辑连接。',
+      '驗證失敗（HTTP 401），已暫停自動同步。請檢查憑證後手動同步或編輯連線。',
+      'Authentication failed (HTTP 401). Automatic sync paused. Check your credentials, then sync manually or edit the connection.',
+      '認証失敗（HTTP 401）のため自動同期を停止しました。認証情報を確認し、手動で同期するか接続設定を編集してください。',
+    ],
+    'authPauseStorage': [
+      '本次同步已完成，但未能解除自动同步暂停，请重新验证并保存连接。',
+      '本次同步已完成，但未能解除自動同步暫停，請重新驗證並儲存連線。',
+      'Sync completed, but automatic sync is still paused. Verify and save the connection again.',
+      '同期は完了しましたが、自動同期は停止中です。接続を再確認して保存してください。',
+    ],
     'HTTP 429': [
       '云同步请求过于频繁（HTTP 429），请稍后重试',
       '雲端同步請求過於頻繁（HTTP 429），請稍後再試',
@@ -507,6 +519,9 @@ class _CloudPageState extends State<CloudPage>
 
   void _showFailure(Object error) {
     notice = _errorCode(error);
+    if (notice == 'HTTP 401' && runner.status == 'authPaused') {
+      notice = 'authPaused';
+    }
     _statusAtFailure = runner.status;
   }
   Future<bool> confirm(String title, String detail) async =>
@@ -630,6 +645,11 @@ class _CloudPageState extends State<CloudPage>
           return;
         }
         await _saveCloudConfig(null);
+        try {
+          await _clearAuthPause(cfg);
+        } catch (_) {
+          // A new connection has a distinct pair.
+        }
         runner.config = null;
         runner.clearNotices();
         runner.last = null;

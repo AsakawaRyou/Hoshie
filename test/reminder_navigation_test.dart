@@ -18,6 +18,7 @@ import 'package:hoshie/main.dart'
         OrderCalendar,
         documents,
         message,
+        cloudAuthPaused,
         cloudRunner,
         Editor,
         CharacterPage,
@@ -324,6 +325,68 @@ void main() {
       });
     }
   }
+  testWidgets('401 暂停自动同步，重启后仍生效，允许手动重试且不影响新凭据', (tester) async {
+    final previous = initialized;
+    initialized = true;
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() {
+      initialized = previous;
+      debugDefaultTargetPlatformOverride = null;
+    });
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    FlutterSecureStorage.setMockInitialValues({'hoshie.autoCheckUpdates': '0'});
+    final db = _RefreshDb();
+    await tester.pumpWidget(Hoshie(db, Directory('.'), 0));
+    await tester.pumpAndSettle();
+    cloudRunner.timer?.cancel();
+    final previousNext = cloudRunner.next;
+    addTearDown(() {
+      cloudRunner.config = null;
+      cloudRunner.last = null;
+      cloudRunner.next = previousNext;
+      cloudRunner.status = '';
+      cloudRunner.paused = false;
+      cloudRunner.clearNotices();
+    });
+    cloudRunner.config = _refreshConfig;
+    final client = _OfflineClient()..issue = const CloudIssue('HTTP 401');
+    Future<String> sync({bool manual = false}) => HttpOverrides.runZoned(
+      () => cloudRunner.tick(
+        tester.state(find.byType(Home)),
+        force: true,
+        manual: manual,
+      ),
+      createHttpClient: (_) => client,
+    );
+    expect(await sync(), 'authPaused');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('已暂停自动同步'), findsOneWidget);
+    expect(cloudRunner.paused, isTrue);
+    expect(await cloudAuthPaused(_refreshConfig), isTrue);
+    cloudRunner.requestUpload();
+    expect(await sync(), 'notStarted');
+    expect(client.requests, ['GET head.json']);
+
+    // Discard in-memory state as on restart. Both engines use the same marker.
+    cloudRunner.paused = false;
+    cloudRunner.status = '';
+    expect(await sync(), 'authPaused');
+    expect(client.requests, hasLength(1));
+    client.issue = const SocketException('offline');
+    expect(await sync(manual: true), 'failed');
+    expect(await sync(), 'notStarted');
+    expect(client.requests, hasLength(2));
+    expect(await cloudAuthPaused(_refreshConfig), isTrue);
+    expect(await cloudAuthPaused({..._refreshConfig, 'pair': 'other'}), isFalse);
+    cloudRunner.config = {..._refreshConfig, 'authRevision': 'new'};
+    cloudRunner.paused = false;
+    client.issue = const CloudIssue('HTTP 403');
+    expect(await sync(), 'HTTP 403');
+    expect(cloudRunner.paused, isFalse);
+    expect(client.requests, hasLength(3));
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('Windows 首页同步页面尚未登记时，点击刷新仍会尝试同步', (tester) async {
     final previous = initialized;
     initialized = true;
