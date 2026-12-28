@@ -276,18 +276,17 @@ class _UpdatesState extends State<_UpdatesPage> {
         padding: const EdgeInsets.all(20),
         children: [
           const SizedBox(height: 24),
-          if (defaultTargetPlatform == TargetPlatform.android)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Center(
-                child: Image.asset(
-                  'android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png',
-                  width: 80,
-                  height: 80,
-                  excludeFromSemantics: true,
-                ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Center(
+              child: Image.asset(
+                'assets/images/app_icon.png',
+                width: 80,
+                height: 80,
+                excludeFromSemantics: true,
               ),
             ),
+          ),
           Text(
             'Hoshie',
             textAlign: TextAlign.center,
