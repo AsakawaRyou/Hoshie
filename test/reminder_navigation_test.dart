@@ -67,6 +67,7 @@ class _MenuDb extends _Db {
   final bool grid;
   final deleted = <String>[];
   int syncChecks = 0;
+  int artistReads = 0;
 
   @override
   dynamic noSuchMethod(Invocation call) {
@@ -95,6 +96,7 @@ class _MenuDb extends _Db {
         ]);
       }
       if (sql.contains('FROM artists a')) {
+        artistReads++;
         return Future<List<RowData>>.value([
           if (!deleted.contains('artists'))
             {
@@ -148,6 +150,25 @@ void main() {
     };
     return db;
   }
+
+  testWidgets('首次和再次切入画师页时首帧直接显示列表，不重复查询', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({'hoshie.autoCheckUpdates': '0'});
+    final db = _MenuDb(false);
+    await tester.pumpWidget(
+      MaterialApp(home: Home(db, Directory('.'), 0, () {}, (_) {})),
+    );
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.byIcon(Icons.brush_outlined));
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text('画师甲'), findsOneWidget);
+      expect(db.artistReads, 1);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.people_outline));
+      await tester.pumpAndSettle();
+    }
+  });
 
   testWidgets('角色快捷编辑取消后不请求同步，保存后立即请求同步', (tester) async {
     final db = await openWithSync(tester);

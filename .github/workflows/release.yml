@@ -15,6 +15,7 @@ concurrency:
 jobs:
   build:
     name: Build ${{ matrix.platform }}
+    if: github.event_name != 'push' || github.event.deleted == false
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
@@ -37,11 +38,19 @@ jobs:
           if ($spec -notmatch '(?m)^version:\s*(\d+\.\d+\.\d+)\+\d+\s*$') {
             throw 'Expected version: X.Y.Z+build in pubspec.yaml'
           }
-          $tag = "v$($Matches[1])"
+          $version = $Matches[1]
+          $profile = Get-Content lib/profile.dart -Raw
+          if ($profile -cnotmatch '(?m)^\s*const\s+(?:String\s+)?_hoshieVersion\s*=\s*([''"])(\d+\.\d+\.\d+)\1\s*;') {
+            throw 'Expected a constant _hoshieVersion in lib/profile.dart (X.Y.Z)'
+          }
+          if ($Matches[2] -cne $version) {
+            throw "lib/profile.dart _hoshieVersion ($($Matches[2])) must match pubspec.yaml ($version)"
+          }
+          $tag = "v$version"
           if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne $tag) {
             throw "Tag must match pubspec.yaml ($tag)"
           }
-          "PACKAGE=Hoshie-$($Matches[1])" >> $env:GITHUB_ENV
+          "PACKAGE=Hoshie-$version" >> $env:GITHUB_ENV
           $sdk = Join-Path $env:RUNNER_TEMP flutter
           git clone --depth 1 --branch 3.50.4 https://github.com/flutter/flutter.git $sdk
           if ((git -C $sdk rev-parse HEAD) -ne 'fd84ba6db81a704a5cc59ea539c3ecc244c930b3') {
@@ -61,6 +70,10 @@ jobs:
       - name: Run tests
         if: matrix.platform == 'Android'
         run: flutter test --no-pub
+
+      - name: Run Windows storage tests
+        if: matrix.platform == 'Windows'
+        run: flutter test --no-pub test/windows_storage_test.dart
 
       - name: Prepare Android signing
         if: matrix.platform == 'Android'

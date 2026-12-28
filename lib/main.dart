@@ -1003,7 +1003,7 @@ class _HomeState extends State<Home>
     super.dispose();
   }
 
-  Future<void> reload() async {
+  Future<void> reload({bool refreshArtists = true}) async {
     final token = ++revision;
     final data = await readOrders(widget.db);
     final names = data
@@ -1039,6 +1039,10 @@ class _HomeState extends State<Home>
     });
     if (firstLoad && filter > 0) _revealFilter();
     if (firstLoad) _openReminder();
+    if (!firstLoad && refreshArtists) {
+      await _syncArtists.currentState?.reload();
+      if (!mounted || token != revision) return;
+    }
     try {
       await syncEvents(events);
     } catch (_) {
@@ -1677,7 +1681,6 @@ class _HomeState extends State<Home>
     if (cloudRunner.config == null) {
       if (!_windows) return;
       await reload();
-      await _syncArtists.currentState?.reload();
       if (mounted && !silent) {
         _syncMessage(context, '${tr("已刷新")} · ${_c("sync")} · ${_c("off")}');
       }
@@ -1791,16 +1794,14 @@ class _HomeState extends State<Home>
                 home(),
                 list(shown),
                 people(),
-                page == 3
-                    ? ArtistsPage(
-                        widget.db,
-                        widget.folder,
-                        key: _syncArtists,
-                        onChanged: reload,
-                        grid: artistGrid,
-                        onLayout: (v) => changeLayout(v, artist: true),
-                      )
-                    : const SizedBox.shrink(),
+                ArtistsPage(
+                  widget.db,
+                  widget.folder,
+                  key: _syncArtists,
+                  onChanged: () => reload(refreshArtists: false),
+                  grid: artistGrid,
+                  onLayout: (v) => changeLayout(v, artist: true),
+                ),
                 personalPage(),
               ],
             ),

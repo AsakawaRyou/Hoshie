@@ -1043,9 +1043,6 @@ class CloudRunner extends ChangeNotifier {
       if (changed && home.mounted) {
         home.widget.refreshLanguage();
         await home.reload();
-        if (home.mounted) {
-          await home._syncArtists.currentState?.reload();
-        }
       }
     } on CloudChoice {
       status = 'conflict';
