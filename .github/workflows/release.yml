@@ -113,7 +113,9 @@ jobs:
             if (!(Test-Path "$dir/$file")) { throw "Missing $file" }
           }
           New-Item -ItemType Directory dist
-          Compress-Archive -Path "$dir/*" -DestinationPath "dist/$env:PACKAGE-windows-portable-x64.zip"
+          $portable = Join-Path $env:RUNNER_TEMP 'Hoshie_x64'
+          Copy-Item -LiteralPath $dir -Destination $portable -Recurse
+          Compress-Archive -LiteralPath $portable -DestinationPath "dist/$env:PACKAGE-windows-portable-x64.zip"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -155,7 +157,7 @@ jobs:
           case "$state" in
             '')
               download="$GITHUB_SERVER_URL/$GH_REPO/releases/download/$TAG"
-              gh release create "$TAG" --verify-tag --draft --title "Hoshie $TAG" \
+              gh release create "$TAG" --verify-tag --draft --title "Release $TAG" \
                 --notes-file - "${files[@]}" <<EOF
           ## Hoshie $TAG
 
