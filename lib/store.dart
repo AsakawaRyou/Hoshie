@@ -549,6 +549,26 @@ String periodTotal(
   DateTime now, {
   required bool monthly,
 }) => totals(periodPayments(orders, now, monthly: monthly));
+
+Iterable<({String date, String base, int actual})> paymentEntries(
+  Iterable<RowData> orders,
+) sync* {
+  for (final order in orders) {
+    for (final refund in [false, true]) {
+      final entries = refund ? recordsOf(order, 'refunds') : installments(order);
+      for (final entry in entries) {
+        final date = entry['paidOn'] as String;
+        if (date.isEmpty) continue;
+        yield (
+          date: date,
+          base: order['base'] as String,
+          actual: (refund ? -1 : 1) * (entry['actual'] as int),
+        );
+      }
+    }
+  }
+}
+
 List<RowData> periodPayments(
   Iterable<RowData> orders,
   DateTime now, {
@@ -556,15 +576,9 @@ List<RowData> periodPayments(
 }) {
   final prefix = dateKey(now).substring(0, monthly ? 7 : 4);
   return [
-    for (final o in orders)
-      for (final refund in [false, true])
-        for (final payment
-            in (refund ? recordsOf(o, 'refunds') : installments(o)))
-          if ((payment['paidOn'] as String).startsWith(prefix))
-            <String, Object?>{
-              'base': o['base'],
-              'actual': (refund ? -1 : 1) * (payment['actual'] as int),
-            },
+    for (final entry in paymentEntries(orders))
+      if (entry.date.startsWith(prefix))
+        <String, Object?>{'base': entry.base, 'actual': entry.actual},
   ];
 }
 

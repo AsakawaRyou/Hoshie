@@ -1,7 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hoshie/main.dart'
-    show MonthPage, calendarEvents, changeMonth, OrderCalendar;
+    show
+        MonthPage,
+        calendarEvents,
+        changeMonth,
+        OrderCalendar,
+        OrderEvent,
+        homeWidgetData,
+        widgetPaidTotals;
 import 'package:hoshie/store.dart';
 
 void main() {
@@ -11,6 +18,63 @@ void main() {
       {'category': 'stage', 'name': '完成', 'kind': '已完成', 'id': 7},
       {'category': 'stage', 'name': '取消', 'kind': '已取消', 'id': 8},
     ];
+  });
+  test('近期稿件保留逾期交稿，排除过期排单、已完成和取消的稿件', () {
+    RowData order(int id, String stage, String due) => {
+      'id': id, 'stage': stage, 'title': '稿件$id', 'due': due, 'dueAlert': 'off',
+      'price': 300, 'paid': stage == '完成' ? 300 : 100, 'currency': 'CNY',
+    };
+    final rows = [
+      order(1, '排队', '2028-03-01'),
+      order(2, '排队', '2028-02-28')..['scheduled'] = '2028-02-27',
+      order(3, '完成', '2028-02-26'),
+      order(4, '取消', '2028-02-26'),
+      order(5, '排队', '2028-02-29'),
+    ];
+    final events = calendarEvents(rows);
+    events['2028-02-29']!.add(OrderEvent({}, true, '2028-02-29', artistEvent: true));
+    final data = homeWidgetData(events, rows, DateTime(2028, 2, 29, 18));
+    final agenda = data['agenda'] as List;
+    expect(agenda.map((row) => row['title']), ['稿件2', '稿件5', '稿件1']);
+    expect(agenda.map((row) => row['orderId']), [2, 5, 1]);
+    expect(agenda.first['date'], '2028-02-28');
+    expect(agenda.first['start'], isFalse);
+    expect(agenda[1]['date'], data['asOf']);
+    rows[1]['stage'] = '完成';
+    final updated = homeWidgetData(calendarEvents(rows), rows, DateTime(2028, 3));
+    expect((updated['agenda'] as List).map((row) => row['orderId']), [5, 1]);
+    expect(data['active'], 3);
+    expect(data['unpaid'], 3);
+    expect((data['paidByMonth'] as Map)['2028-02'], [amount(unit, 0)]);
+    expect(data.containsKey('completed'), isFalse);
+  });
+  test('稿件统计按近十二个自然月逐币种计算净实付，跨月移除最早月份', () {
+    final rows = <RowData>[
+      {
+        'base': 'CNY',
+        'currency': 'JPY',
+        'payments': <RowData>[
+          {'paidOn': '', 'actual': 999},
+          {'paidOn': '2027-02-28', 'actual': 888},
+          {'paidOn': '2027-03-01', 'actual': 1000},
+          {'paidOn': '2028-02-29', 'actual': 2000},
+          {'paidOn': '2028-03-01', 'actual': 500},
+        ],
+        'refunds': <RowData>[
+          {'paidOn': '2028-01-01', 'actual': 300},
+        ],
+      },
+      {
+        'base': 'USD',
+        'refunds': <RowData>[
+          {'paidOn': '2027-12-31', 'actual': 125},
+        ],
+      },
+    ];
+    final paid = widgetPaidTotals(rows, DateTime(2028, 2, 29));
+    expect(paid['2028-02'], unorderedEquals(['CNY 27.00', 'USD -1.25']));
+    expect(paid['2028-03'], unorderedEquals(['CNY 22.00', 'USD -1.25']));
+    expect(paid['2029-01'], ['CNY 25.00']);
   });
   test('排单与交稿可同日，改期、推进、取消和删除均会重算', () {
     final rows = <RowData>[

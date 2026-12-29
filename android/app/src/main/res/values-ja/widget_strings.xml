@@ -1,0 +1,14 @@
+<resources>
+    <string name="widget_add">依頼を追加</string>
+    <string name="widget_agenda">直近の依頼</string>
+    <string name="widget_stats">依頼統計</string>
+    <string name="widget_stats_title">@string/widget_stats</string>
+    <string name="widget_active">進行中</string>
+    <string name="widget_unpaid">未払い</string>
+    <string name="widget_start">開始</string>
+    <string name="widget_due">納品</string>
+    <string name="widget_today">今日</string>
+    <string name="widget_none">直近の予定はありません</string>
+    <string name="widget_open">Hoshie を開いて読み込み</string>
+    <string name="widget_paid">過去12か月の支払額</string>
+</resources>

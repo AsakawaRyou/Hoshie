@@ -270,6 +270,20 @@ class IntervalOptions extends StatelessWidget {
   );
 }
 
+String get _pendingFxTitle => (const [
+  '待付金额换算',
+  '待付金額換算',
+  'Convert pending amounts',
+  '未払額の換算',
+])[language];
+
+String get _pendingFxDescription => (const [
+  '仅影响首页顶部合计，缺少汇率的币种单独显示。',
+  '僅影響首頁頂部合計，缺少匯率的幣別單獨顯示。',
+  'Only affects the home total. Currencies without a rate are shown separately.',
+  'ホーム上部の合計にのみ適用します。レートがない通貨は個別に表示します。',
+])[language];
+
 class ExchangeSetup extends StatefulWidget {
   final bool? initial;
   final VoidCallback back;
@@ -353,22 +367,8 @@ class _ExchangeSetupState extends State<ExchangeSetup> {
                 if (enabled == true)
                   SwitchListTile(
                     key: const ValueKey('setup-home-pending-fx'),
-                    title: Text(
-                      (const [
-                        '首页待付换算为主币种',
-                        '首頁待付換算為主要幣別',
-                        'Show pending total in main currency',
-                        'ホームの未払額をメイン通貨に換算',
-                      ])[language],
-                    ),
-                    subtitle: Text(
-                      (const [
-                        '仅影响首页顶部合计，缺少汇率的币种单独显示。',
-                        '僅影響首頁頂部合計，缺少匯率的幣別單獨顯示。',
-                        'Only affects the home total. Currencies without a rate are shown separately.',
-                        'ホーム上部の合計にのみ適用します。レートがない通貨は個別に表示します。',
-                      ])[language],
-                    ),
+                    title: Text(_pendingFxTitle),
+                    subtitle: Text(_pendingFxDescription),
 
                     value: pendingChoice,
                     onChanged: savingChoice
@@ -460,22 +460,8 @@ class _ExchangePageState extends State<ExchangePage> {
           ),
           SwitchListTile(
             key: const ValueKey('home-pending-fx'),
-            title: Text(
-              (const [
-                '首页待付换算为主币种',
-                '首頁待付換算為主要幣別',
-                'Show pending total in main currency',
-                'ホームの未払額をメイン通貨に換算',
-              ])[language],
-            ),
-            subtitle: Text(
-              (const [
-                '仅影响首页顶部合计，缺少汇率的币种单独显示。',
-                '僅影響首頁頂部合計，缺少匯率的幣別單獨顯示。',
-                'Only affects the home total. Currencies without a rate are shown separately.',
-                'ホーム上部の合計にのみ適用します。レートがない通貨は個別に表示します。',
-              ])[language],
-            ),
+            title: Text(_pendingFxTitle),
+            subtitle: Text(_pendingFxDescription),
             value: autoExchange && homePendingFx,
             onChanged: !autoExchange
                 ? null

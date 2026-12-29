@@ -32,6 +32,12 @@ String tr(String key, [Object? value]) {
 String orderCount(int count) =>
     language == 2 && count == 1 ? '1 order' : '$count ${tr('份约稿')}';
 const translations = <String, List<String>>{
+  "请先完成当前约稿的编辑": [
+    "请先完成当前约稿的编辑",
+    "請先完成目前稿件的編輯",
+    "Finish editing this commission first.",
+    "編集中の依頼を先に保存するか、編集を終了してください。",
+  ],
   "字体": ["字体", "字型", "Font", "フォント"],
   "自定义字体": ["自定义字体", "自訂字型", "Custom font", "カスタムフォント"],
   "选择字体文件": ["选择字体文件", "選擇字型檔", "Choose font file", "フォントファイルを選択"],

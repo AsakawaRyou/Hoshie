@@ -119,7 +119,7 @@ class _CharacterPageState extends State<CharacterPage>
       }
       setState(() => orders = Future.value(updated));
       try {
-        await syncEvents(await fullCalendar(widget.db, updated));
+        await syncEvents(await fullCalendar(widget.db, updated), updated);
       } catch (_) {
         if (mounted) {
           message(context, tr('提醒设置失败'));

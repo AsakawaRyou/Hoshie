@@ -23,6 +23,14 @@ class Editor extends StatefulWidget {
 }
 
 class _EditorState extends State<Editor> {
+  // A picker or dialog may cover an editor opened from Home or Details.
+  static final _open = <_EditorState>{};
+  static bool isEditing(Database db, int? orderId) => _open.any(
+    (state) =>
+        identical(state.widget.db, db) &&
+        (orderId == null || state.widget.item?['id'] == orderId),
+  );
+
   late final RowData data =
       Map<String, Object?>.from(
           widget.item ??
@@ -141,6 +149,7 @@ class _EditorState extends State<Editor> {
           ? dateKey(DateTime.now())
           : '',
     );
+    _open.add(this);
   }
 
   RowData? get latestStage {
@@ -254,6 +263,7 @@ class _EditorState extends State<Editor> {
   late final artistRows = widget.db.query('artists').then(alphabetical);
   @override
   void dispose() {
+    _open.remove(this);
     artistText.dispose();
     super.dispose();
   }
@@ -1004,7 +1014,7 @@ class _DetailsState extends State<Details> with CloudSyncSurface<Details> {
       people = current;
     });
     try {
-      await syncEvents(await fullCalendar(db, all));
+      await syncEvents(await fullCalendar(db, all), all);
     } catch (_) {
       if (mounted) {
         message(context, tr('提醒设置失败'));

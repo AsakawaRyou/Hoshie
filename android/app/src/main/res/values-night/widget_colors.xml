@@ -1,0 +1,11 @@
+<resources>
+    <color name="widget_surface">#1B2030</color>
+    <color name="widget_ink">#F1F3FF</color>
+    <color name="widget_primary">#C0CEFF</color>
+    <color name="widget_muted">#B4BCD4</color>
+    <color name="widget_tint">#303E60</color>
+    <color name="widget_peach">#563D3D</color>
+    <color name="widget_warm">@color/widget_ink</color>
+    <color name="widget_overdue">@color/widget_ink</color>
+    <color name="widget_overdue_surface">#521E2B</color>
+</resources>

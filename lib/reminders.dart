@@ -1,9 +1,86 @@
 part of 'main.dart';
 
-Future<void> syncEvents(Map<String, List<OrderEvent>> events) async {
+// The launcher needs only a short agenda and aggregate totals. Notification
+// preferences (including disabled alerts) do not hide calendar entries here.
+Map<String, Object> homeWidgetData(
+  Map<String, List<OrderEvent>> events,
+  List<RowData> orders,
+  DateTime now,
+) {
+  final today = dateKey(now);
+  final days = events.keys.toList()..sort();
+  final agenda = <Map<String, Object>>[];
+  for (final day in days) {
+    // calendarEvents only includes ongoing orders. Retain their missed
+    // deadlines, but never a past start date or an artist event.
+    final past = day.compareTo(today) < 0;
+    if (past && agenda.length >= 5) continue;
+    final entries = events[day]!.where(
+      (e) => !e.artistEvent && (!past || !e.start),
+    );
+    for (final e in entries.take(past ? 5 - agenda.length : 5)) {
+      final title = e.order['title'] as String;
+      agenda.add({
+        'orderId': e.order['id'] as int,
+        'date': day,
+        'start': e.start,
+        'title': String.fromCharCodes(title.runes.take(80)),
+      });
+    }
+    if (agenda.length >= 64) break;
+  }
+  return {
+    'asOf': today,
+    'locale': locales[language].toLanguageTag(),
+    'agenda': agenda,
+    'active': orders.where((o) => kind(o) == '进行中').length,
+    'unpaid': orders.where((o) => unpaidAmount(o) > 0).length,
+    'paidByMonth': widgetPaidTotals(orders, now),
+  };
+}
+
+// Store only display totals, so the launcher can roll over at a month boundary
+// without starting Flutter or receiving individual transactions.
+Map<String, List<String>> widgetPaidTotals(List<RowData> orders, DateTime now) {
+  String month(int offset) =>
+      dateKey(DateTime(now.year, now.month + offset)).substring(0, 7);
+  final months = [for (var i = -11; i < 12; i++) month(i)];
+  final buckets = {for (final key in months) key: <String, int>{}};
+  for (final entry in paymentEntries(orders)) {
+    if (entry.date.length < 7) continue;
+    final bucket = buckets[entry.date.substring(0, 7)];
+    if (bucket == null) continue;
+    bucket[entry.base] = (bucket[entry.base] ?? 0) + entry.actual;
+  }
+  final result = <String, List<String>>{};
+  for (var i = 0; i < 12; i++) {
+    final sums = <String, int>{};
+    for (final key in months.skip(i).take(12)) {
+      buckets[key]!.forEach((code, cents) {
+        sums[code] = (sums[code] ?? 0) + cents;
+      });
+    }
+    if (sums.isEmpty) sums[unit] = 0;
+    result[months[i + 11]] = [
+      for (final code in orderedCodes(sums.keys)) amount(code, sums[code]!),
+    ];
+  }
+  return result;
+}
+
+Future<void> syncEvents(
+  Map<String, List<OrderEvent>> events,
+  List<RowData> orders,
+) async {
   if (_windows) return _desktopReminders.refresh(events);
   if (!Platform.isAndroid) {
     return;
+  }
+  try {
+    final data = homeWidgetData(events, orders, DateTime.now());
+    await documents.invokeMethod<void>('widgets', jsonEncode(data));
+  } catch (error) {
+    debugPrint('Widget data unavailable: $error');
   }
   await documents.invokeMethod<void>('events', {
     'channel': tr('约稿提醒'),

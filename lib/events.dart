@@ -20,7 +20,8 @@ Future<Map<String, List<OrderEvent>>> fullCalendar(
 
 Future<void> reschedule(Database db) async {
   if (Platform.isAndroid || _windows) {
-    await syncEvents(await fullCalendar(db, await readOrders(db)));
+    final orders = await readOrders(db);
+    await syncEvents(await fullCalendar(db, orders), orders);
   }
 }
 

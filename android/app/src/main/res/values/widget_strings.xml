@@ -1,0 +1,14 @@
+<resources>
+    <string name="widget_add">New commission</string>
+    <string name="widget_agenda">Upcoming commissions</string>
+    <string name="widget_stats">Commission stats</string>
+    <string name="widget_stats_title">Stats</string>
+    <string name="widget_active">Active</string>
+    <string name="widget_unpaid">Unpaid</string>
+    <string name="widget_start">Start</string>
+    <string name="widget_due">Due</string>
+    <string name="widget_today">Today</string>
+    <string name="widget_none">No upcoming commissions</string>
+    <string name="widget_open">Open Hoshie to load data</string>
+    <string name="widget_paid">Paid · 12 months</string>
+</resources>

@@ -19,10 +19,25 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.hasExtra("reminderDay")) bridge?.invokeMethod("reminderTap", null)
+        if (intent.hasExtra("reminderDay") || widgetTarget(intent) != null) {
+            bridge?.invokeMethod("reminderTap", null)
+        }
+    }
+
+    private fun widgetTarget(intent: Intent) = when (intent.action) {
+        HOME_ACTION -> "home"
+        STATS_ACTION -> "stats"
+        ADD_ACTION -> "add"
+        ACTIVE_ACTION -> "active"
+        UNPAID_ACTION -> "unpaid"
+        else -> null
     }
 
     private fun takeReminder(): Map<String, Any>? {
+        widgetTarget(intent)?.let { target ->
+            intent.action = null
+            return mapOf("widget" to target)
+        }
         val day = intent.getStringExtra("reminderDay") ?: return null
         intent.removeExtra("reminderDay")
         return mapOf("day" to day, "orderId" to intent.getLongExtra("orderId", 0L))
@@ -43,6 +58,10 @@ class MainActivity : FlutterActivity() {
                 try {
                     when (call.method) {
                         "takeReminder" -> result.success(takeReminder())
+                        "widgets" -> {
+                            HoshieWidgets.save(this, call.arguments as String)
+                            result.success(null)
+                        }
                         "events" -> {
                             HoshieReminders(this).events(call.argument<String>("events")!!, call.argument<String>("channel")!!)
                             result.success(null)
@@ -238,6 +257,7 @@ class MainActivity : FlutterActivity() {
 
 class HoshieAlarm : android.content.BroadcastReceiver() {
     override fun onReceive(context: android.content.Context, intent: Intent) {
+        if (intent.action != null) HoshieWidgets.refresh(context)
         val reminders = HoshieReminders(context)
         reminders.schedule(deliver = intent.action != Intent.ACTION_TIMEZONE_CHANGED &&
             intent.action != Intent.ACTION_TIME_CHANGED)

@@ -704,9 +704,15 @@ class _HomeState extends State<Home>
     });
   }
 
-  void _selectFilter(int index) {
+  void _selectFilter(int index, {bool openOrders = false}) {
     _filterChanged = true;
     setState(() {
+      if (openOrders) {
+        page = 1;
+        query = '';
+        advanced = OrderFilter();
+        listRevision++;
+      }
       filter = index;
       folded.clear();
     });
@@ -838,10 +844,12 @@ class _HomeState extends State<Home>
     });
   }
 
-  Future<void> statistics() async {
+  Future<void> statistics({List<RowData>? snapshot}) async {
     final selected = await Navigator.push<OrderFilter>(
       context,
-      MaterialPageRoute<OrderFilter>(builder: (_) => StatsPage(orders)),
+      MaterialPageRoute<OrderFilter>(
+        builder: (_) => StatsPage(snapshot ?? orders),
+      ),
     );
     if (mounted && selected != null) {
       showFiltered(selected);
@@ -900,6 +908,12 @@ class _HomeState extends State<Home>
   final _homeScroll = ScrollController();
   bool get _hasReminderBridge =>
       defaultTargetPlatform == TargetPlatform.android;
+  bool _alreadyEditing([int? orderId]) {
+    if (!_EditorState.isEditing(widget.db, orderId)) return false;
+    message(context, tr('请先完成当前约稿的编辑'));
+    return true;
+  }
+
   Future<void> _openReminder([Map<String, dynamic>? desktopTarget]) async {
     if ((!_hasReminderBridge && desktopTarget == null) || !ready || !mounted) {
       return;
@@ -908,11 +922,31 @@ class _HomeState extends State<Home>
       final target =
           desktopTarget ??
           await documents.invokeMapMethod<String, dynamic>('takeReminder');
-      if (!mounted || target == null || !validDay(target['day'])) return;
+      if (!mounted || target == null) return;
+      if (target['widget'] == 'add') {
+        if (!_alreadyEditing()) edit();
+        return;
+      }
+      if (target['widget'] == 'stats') {
+        // Details can save payments before Home gets a chance to reload.
+        final latest = await readOrders(widget.db);
+        if (!mounted) return;
+        // Acknowledge the tap immediately, without waiting for the page to pop.
+        statistics(snapshot: latest);
+        return;
+      }
+      final quickFilter = switch (target['widget']) {
+        'active' => '进行中',
+        'unpaid' => '待付款',
+        _ => null,
+      };
+      final fromWidget = target['widget'] == 'home' || quickFilter != null;
+      if (!fromWidget && !validDay(target['day'])) return;
       final id = target['orderId'];
       if (id is int && id > 0) {
+        if (_alreadyEditing(id)) return;
         final rows = await readOrders(widget.db);
-        if (!mounted) return;
+        if (!mounted || _alreadyEditing(id)) return;
         for (final row in rows) {
           if (row['id'] == id) {
             details(row);
@@ -928,6 +962,18 @@ class _HomeState extends State<Home>
             route.popDisposition == RoutePopDisposition.doNotPop,
       );
       if (!mounted) return;
+      if (quickFilter != null) {
+        FocusScope.of(context).unfocus();
+        _selectFilter(orderFilters.indexOf(quickFilter), openOrders: true);
+        return;
+      }
+      if (fromWidget) {
+        setState(() => page = 0);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _homeScroll.hasClients) _homeScroll.jumpTo(0);
+        });
+        return;
+      }
       if (_homeScroll.hasClients) _homeScroll.jumpTo(0);
       setState(() {
         page = 0;
@@ -1046,7 +1092,7 @@ class _HomeState extends State<Home>
       if (!mounted || token != revision) return;
     }
     try {
-      await syncEvents(events);
+      await syncEvents(events, data);
     } catch (_) {
       if (mounted) {
         message(context, tr('提醒设置失败'));

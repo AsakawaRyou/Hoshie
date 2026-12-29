@@ -16,6 +16,8 @@ import 'package:hoshie/main.dart'
         Home,
         Details,
         OrderCalendar,
+        HomePendingSummary,
+        StatsPage,
         documents,
         message,
         cloudAuthPaused,
@@ -28,6 +30,7 @@ import 'package:sqflite/sqflite.dart' show Database, Transaction;
 
 class _Db extends Fake implements Database, Transaction {
   int reads = 0;
+  int paid = 0;
 
   @override
   dynamic noSuchMethod(Invocation call) {
@@ -39,6 +42,13 @@ class _Db extends Fake implements Database, Transaction {
       reads++;
       return Future<List<RowData>>.value([
         if (args.first == 'options') ...choices,
+        if (args.first == 'payments' && paid > 0)
+          {
+            'orderId': 42,
+            'paid': paid,
+            'actual': paid,
+            'paidOn': dateKey(DateTime.now()),
+          },
         if (args.first.toString().startsWith('SELECT * FROM orders'))
           {
             'id': 42,
@@ -46,8 +56,8 @@ class _Db extends Fake implements Database, Transaction {
             'artist': '小明',
             'stage': '计划中',
             'price': 10000,
-            'paid': 0,
-            'actual': 0,
+            'paid': paid,
+            'actual': paid,
             'currency': 'CNY',
             'base': 'CNY',
             'scheduled': '',
@@ -607,6 +617,185 @@ void main() {
       tester.view.resetDevicePixelRatio();
       debugDefaultTargetPlatformOverride = null;
     }
+  });
+  void prepareWidgetEditor() {
+    final old = choices;
+    choices = [
+      {'id': 1, 'category': 'stage', 'name': '计划中', 'kind': '计划中'},
+      {'id': 2, 'category': 'stage', 'name': '排队', 'kind': '进行中'},
+    ];
+    addTearDown(() => choices = old);
+    FlutterSecureStorage.setMockInitialValues({'hoshie.autoCheckUpdates': '0'});
+  }
+
+  testWidgets('稿件统计切换普通筛选，近期稿件按编号打开详情', (tester) async {
+    prepareWidgetEditor();
+    final messenger = tester.binding.defaultBinaryMessenger;
+    Map<String, Object> target = {'widget': 'active'};
+    messenger.setMockMethodCallHandler(documents, (call) async {
+      if (call.method == 'takeReminder') return target;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(documents, null));
+    Future<void> tapWidget(Map<String, Object> next) async {
+      target = next;
+      await messenger.handlePlatformMessage(
+        documents.name,
+        documents.codec.encodeMethodCall(const MethodCall('reminderTap')),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(home: Home(_Db(), Directory('.'), 0, () {}, (_) {})),
+    );
+    await tester.pumpAndSettle();
+    bool selected(String label) =>
+        tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, label)).selected;
+    expect(selected('进行中'), isTrue);
+    expect(find.text('星空'), findsNothing);
+    await tapWidget({'widget': 'unpaid'});
+    expect(selected('待付款'), isTrue);
+    expect(find.text('星空'), findsOneWidget);
+    await tapWidget({'day': '2028-02-29', 'orderId': 42});
+    expect(find.byType(Details), findsOneWidget);
+    await tapWidget({'widget': 'active'});
+    expect(find.byType(Details), findsNothing);
+    expect(selected('进行中'), isTrue);
+  });
+
+  testWidgets('近期稿件重复点击正在编辑的约稿时保留原稿，退出后可以再打开', (tester) async {
+    prepareWidgetEditor();
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(documents, (call) async {
+      if (call.method == 'takeReminder') {
+        return {'day': '2028-02-29', 'orderId': 42};
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(documents, null));
+    Future<void> tapOrder() async {
+      await messenger.handlePlatformMessage(
+        documents.name,
+        documents.codec.encodeMethodCall(const MethodCall('reminderTap')),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(home: Home(_Db(), Directory('.'), 0, () {}, (_) {})),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('title')), '未保存的星空');
+    await tapOrder();
+    expect(find.text('请先完成当前约稿的编辑'), findsOneWidget);
+    expect(find.text('未保存的星空'), findsOneWidget);
+    expect(find.byType(Details, skipOffstage: false), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('不保存离开'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tapOrder();
+    expect(find.byType(Details), findsOneWidget);
+  });
+
+  testWidgets('编辑已有约稿时点击小组件加号提示先完成编辑并保留草稿', (tester) async {
+    prepareWidgetEditor();
+    final messenger = tester.binding.defaultBinaryMessenger;
+    Map<String, Object> target = {'day': '2028-02-29', 'orderId': 42};
+    messenger.setMockMethodCallHandler(documents, (call) async {
+      if (call.method == 'takeReminder') return target;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(documents, null));
+    await tester.pumpWidget(
+      MaterialApp(home: Home(_Db(), Directory('.'), 0, () {}, (_) {})),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('title')), '星空草稿');
+    target = {'widget': 'add'};
+    await messenger.handlePlatformMessage(
+      documents.name,
+      documents.codec.encodeMethodCall(const MethodCall('reminderTap')),
+      (_) {},
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('请先完成当前约稿的编辑'), findsOneWidget);
+    expect(find.byType(Editor, skipOffstage: false), findsOneWidget);
+    expect(tester.widget<Editor>(find.byType(Editor)).item?['id'], 42);
+    expect(find.text('星空草稿'), findsOneWidget);
+  });
+
+  testWidgets('冷启动点击桌面小组件加号打开空白约稿', (tester) async {
+    prepareWidgetEditor();
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(documents, (call) async {
+      if (call.method == 'takeReminder') return {'widget': 'add'};
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(documents, null));
+    await tester.pumpWidget(
+      MaterialApp(home: Home(_Db(), Directory('.'), 0, () {}, (_) {})),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.widget<Editor>(find.byType(Editor)).item, isNull);
+    await tester.enterText(find.byKey(const ValueKey('title')), '新建中的约稿');
+    await messenger.handlePlatformMessage(
+      documents.name,
+      documents.codec.encodeMethodCall(const MethodCall('reminderTap')),
+      (_) {},
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(Editor, skipOffstage: false), findsOneWidget);
+    expect(find.text('新建中的约稿'), findsOneWidget);
+  });
+  testWidgets('桌面小组件进入首页，点击实付打开统计，加号新建约稿', (tester) async {
+    prepareWidgetEditor();
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var target = 'home';
+    final db = _Db();
+    messenger.setMockMethodCallHandler(documents, (call) async {
+      if (call.method == 'takeReminder') return {'widget': target};
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(documents, null));
+    await tester.pumpWidget(
+      MaterialApp(home: Home(db, Directory('.'), 0, () {}, (_) {})),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(HomePendingSummary), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.assignment_outlined));
+    await tester.pumpAndSettle();
+    // A detail screen has saved a payment, but Home still holds the old list.
+    db.paid = 2300;
+    target = 'stats';
+    await messenger.handlePlatformMessage(
+      documents.name,
+      documents.codec.encodeMethodCall(const MethodCall('reminderTap')),
+      (_) {},
+    );
+    await tester.pumpAndSettle();
+    final stats = tester.widget<StatsPage>(find.byType(StatsPage));
+    expect(stats.orders.single['actual'], 2300);
+    expect(installments(stats.orders.single).single['actual'], 2300);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    target = 'add';
+    await messenger.handlePlatformMessage(
+      documents.name,
+      documents.codec.encodeMethodCall(const MethodCall('reminderTap')),
+      (_) {},
+    );
+    await tester.pumpAndSettle();
+    expect(tester.widget<Editor>(find.byType(Editor)).item, isNull);
   });
   testWidgets('冷启动打开约稿，点击画师事件返回日历，重启保留计划中筛选', (tester) async {
     final old = choices;

@@ -1,0 +1,14 @@
+<resources>
+    <string name="widget_add">新增約稿</string>
+    <string name="widget_agenda">近期稿件</string>
+    <string name="widget_stats">稿件統計</string>
+    <string name="widget_stats_title">@string/widget_stats</string>
+    <string name="widget_active">進行中</string>
+    <string name="widget_unpaid">待付款</string>
+    <string name="widget_start">排單</string>
+    <string name="widget_due">交稿</string>
+    <string name="widget_today">今天</string>
+    <string name="widget_none">暫無近期稿件安排</string>
+    <string name="widget_open">開啟 Hoshie 載入資料</string>
+    <string name="widget_paid">近12個月實付</string>
+</resources>
