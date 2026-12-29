@@ -897,7 +897,7 @@ class CloudRunner extends ChangeNotifier {
     }
     _pendingNotice = null;
     _lastNotice = code;
-    _syncMessage(context, _c(code));
+    message(context, _c(code));
   }
 
   void clearNotices() {

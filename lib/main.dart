@@ -162,19 +162,16 @@ BorderRadius appCorners(double radius) =>
 
 const _noticeDuration = Duration(seconds: 3);
 
-void message(BuildContext context, String text, {bool desktopPill = false}) {
-  final theme = Theme.of(context);
-  final usePill =
-      _windows && (desktopPill || theme.brightness == Brightness.dark);
-  if (usePill) {
+void message(BuildContext context, String text) {
+  if (_windows) {
     final shell = context.findAncestorStateOfType<_DesktopShellState>();
     if (shell != null) {
       shell.showNotice(text);
       return;
     }
   }
-  final notice = defaultTargetPlatform == TargetPlatform.android || usePill
-      ? _floatingNotice(theme, text)
+  final notice = defaultTargetPlatform == TargetPlatform.android || _windows
+      ? _floatingNotice(Theme.of(context), text)
       : SnackBar(content: Text(text), duration: _noticeDuration);
   ScaffoldMessenger.of(context).showSnackBar(notice);
 }
@@ -1717,29 +1714,29 @@ class _HomeState extends State<Home>
     if (!mounted) return;
     final silent = fromShortcut && cloudRunner.config == null;
     if (cloudRunner.busy || cloudRunner.checking || !ready) {
-      if (!silent) _syncMessage(context, _c('busy'));
+      if (!silent) message(context, _c('busy'));
       return;
     }
     if (_windows &&
         ModalRoute.of(context)?.isCurrent != true &&
         cloudRunner.activeSurface == null) {
-      if (!silent) _syncMessage(context, tr('请返回主页面刷新'));
+      if (!silent) message(context, tr('请返回主页面刷新'));
       return;
     }
     if (cloudRunner.config == null) {
       if (!_windows) return;
       await reload();
       if (mounted && !silent) {
-        _syncMessage(context, '${tr("已刷新")} · ${_c("sync")} · ${_c("off")}');
+        message(context, '${tr("已刷新")} · ${_c("sync")} · ${_c("off")}');
       }
       return;
     }
-    if (_windows) _syncMessage(context, tr('正在同步…'));
+    if (_windows) message(context, tr('正在同步…'));
     final result = await cloudRunner.tick(this, force: true, manual: true);
     if (!mounted || (!_windows && ModalRoute.of(context)?.isCurrent != true)) {
       return;
     }
-    _syncMessage(context, _c(result));
+    message(context, _c(result));
   }
 
   Widget _cloudTabs(Widget tabs) => ListenableBuilder(

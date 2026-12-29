@@ -375,9 +375,6 @@ Widget _desktopRow(Widget child) => !_windows
         ),
       );
 
-void _syncMessage(BuildContext context, String text) =>
-    message(context, text, desktopPill: true);
-
 bool _showSidebar(BuildContext context) {
   final size = MediaQuery.sizeOf(context);
   return size.width >= 760 && size.height >= 490;
@@ -821,7 +818,7 @@ class _StartupSettingsState extends State<_StartupSettings> {
       if (ok != true) throw StateError('Failed to update desktop preferences');
       options![index] = value;
     } catch (_) {
-      if (mounted) _syncMessage(context, tr('保存失败'));
+      if (mounted) message(context, tr('保存失败'));
     } finally {
       if (mounted) setState(() => saving = false);
     }

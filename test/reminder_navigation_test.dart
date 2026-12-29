@@ -495,39 +495,47 @@ void main() {
     }
   });
 
-  testWidgets('Windows 暗色普通提示使用深色药丸，3 秒后关闭', (tester) async {
-    final previous = initialized;
-    initialized = true;
-    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-    FlutterSecureStorage.setMockInitialValues({'hoshie.autoCheckUpdates': '0'});
-    try {
-      await tester.pumpWidget(
-        Hoshie(_Db(), Directory('.'), ThemeMode.dark.index),
-      );
-      await tester.pumpAndSettle();
-      final home = tester.element(find.byType(Home));
-      final colors = Theme.of(home).colorScheme;
-      message(home, '保存失败');
-      await tester.pumpAndSettle();
-      final pill = find.byKey(const ValueKey('desktop-notice'));
-      final material = tester.widget<Material>(pill);
-      expect(material.shape, isA<StadiumBorder>());
-      expect(material.color, colors.surfaceContainer);
-      expect(
-        tester.widget<Text>(find.text('保存失败')).style?.color,
-        colors.onSurface,
-      );
-      await tester.pump(const Duration(seconds: 2));
-      expect(pill, findsOneWidget);
-      await tester.pump(const Duration(seconds: 1));
-      await tester.pumpAndSettle();
-      expect(pill, findsNothing);
-    } finally {
-      await tester.pumpWidget(const SizedBox());
-      initialized = previous;
-      debugDefaultTargetPlatformOverride = null;
-    }
-  });
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets('Windows ${mode.name} 普通提示使用胶囊，3 秒后关闭', (tester) async {
+      final previous = initialized;
+      initialized = true;
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      FlutterSecureStorage.setMockInitialValues({'hoshie.autoCheckUpdates': '0'});
+      try {
+        await tester.pumpWidget(
+          Hoshie(_Db(), Directory('.'), mode.index),
+        );
+        await tester.pumpAndSettle();
+        final home = tester.element(find.byType(Home));
+        final colors = Theme.of(home).colorScheme;
+        final dark = mode == ThemeMode.dark;
+        expect(colors.brightness, dark ? Brightness.dark : Brightness.light);
+        message(home, '保存失败');
+        await tester.pumpAndSettle();
+        final pill = find.byKey(const ValueKey('desktop-notice'));
+        final material = tester.widget<Material>(pill);
+        expect(material.shape, isA<StadiumBorder>());
+        expect(find.byType(SnackBar), findsNothing);
+        expect(
+          material.color,
+          dark ? colors.surfaceContainer : colors.inverseSurface,
+        );
+        expect(
+          tester.widget<Text>(find.text('保存失败')).style?.color,
+          dark ? colors.onSurface : colors.onInverseSurface,
+        );
+        await tester.pump(const Duration(seconds: 2));
+        expect(pill, findsOneWidget);
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+        expect(pill, findsNothing);
+      } finally {
+        await tester.pumpWidget(const SizedBox());
+        initialized = previous;
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+  }
 
   testWidgets('Windows 宽窗口侧栏和窄窗口底栏切换时保留当前页面', (tester) async {
     final previous = initialized;

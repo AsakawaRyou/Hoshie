@@ -448,7 +448,7 @@ class _BackupPageState extends State<BackupPage> {
             : await documents.invokeMethod<bool>('export', args);
         if (saved == true) {
           if (_windows && mounted) {
-            _syncMessage(context, tr('备份已保存'));
+            message(context, tr('备份已保存'));
           } else {
             status = tr('备份已保存');
           }
@@ -586,7 +586,7 @@ class _BackupPageState extends State<BackupPage> {
       }
     }
     if (restored && mounted) {
-      _syncMessage(context, tr('恢复完成'));
+      message(context, tr('恢复完成'));
       Navigator.of(context).popUntil((r) => r.isFirst);
     }
   }

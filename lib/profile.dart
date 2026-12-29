@@ -344,14 +344,14 @@ class _SettingsPageState extends State<SettingsPage>
         );
         if (restart != true || !mounted) return;
         if (cloudRunner.checking || cloudRunner.busy) {
-          _syncMessage(context, _c('busy'));
+          message(context, _c('busy'));
           return;
         }
         final launched = await _windowChannel.invokeMethod<bool>('restart');
-        if (launched != true && mounted) _syncMessage(context, tr('无法自动重启'));
+        if (launched != true && mounted) message(context, tr('无法自动重启'));
       }
     } on PlatformException {
-      if (mounted) _syncMessage(context, tr('无法自动重启'));
+      if (mounted) message(context, tr('无法自动重启'));
     } on FileSystemException {
       if (mounted) message(context, tr('目录不可用'));
     }
