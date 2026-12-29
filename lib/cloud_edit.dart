@@ -36,7 +36,11 @@ String _editCloudLabel(String key) {
 }
 
 // Only accept editable fields. Never send saved credentials to a new endpoint.
-CloudMap editedCloudConfig(CloudMap original, CloudMap fields) {
+CloudMap editedCloudConfig(
+  CloudMap original,
+  CloudMap fields, {
+  bool allowHttp = false,
+}) {
   final s3 = original['kind'] == 'S3';
   final candidate = Map<String, String>.of(original);
   if (fields.containsKey('directory')) {
@@ -67,7 +71,7 @@ CloudMap editedCloudConfig(CloudMap original, CloudMap fields) {
   if (s3 && candidate['region']!.isEmpty) {
     throw const CloudIssue('regionRequired');
   }
-  cloudRoot(candidate);
+  cloudRoot(candidate, allowHttp: allowHttp);
   return candidate;
 }
 
@@ -90,6 +94,7 @@ class _ConnectionEditor extends StatefulWidget {
 }
 
 class _ConnectionEditorState extends State<_ConnectionEditor> {
+  late final Future<bool> _httpSetting = _loadHttpSetting();
   bool get s3 => widget.original['kind'] == 'S3';
   late final CloudMap fields = {
     'url': widget.original['url'] ?? '',
@@ -135,7 +140,9 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
       notice = '';
     });
     try {
-      final c = editedCloudConfig(widget.original, fields);
+      final allowHttp = await _httpSetting;
+      if (!mounted) return;
+      final c = editedCloudConfig(widget.original, fields, allowHttp: allowHttp);
       final ok = await cloudRunner.verifyEdit(
         widget.db,
         widget.original,
@@ -213,7 +220,7 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               const SizedBox(height: 20),
-              field('url', s3 ? 'Endpoint (HTTPS)' : _c('url')),
+              _cloudUrlField(s3, _httpSetting, field),
               if (s3) ...[field('bucket', 'Bucket'), field('region', 'Region')],
               field('directory', _c('directory')),
               field('user', s3 ? 'Access Key ID' : _c('user')),

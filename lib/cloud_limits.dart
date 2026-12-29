@@ -47,14 +47,31 @@ Future<Database> _openBudget() async {
       await db.execute(
         'CREATE TABLE IF NOT EXISTS sync_rate (id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), short_limit INTEGER NOT NULL CHECK(short_limit BETWEEN 1 AND 30), long_limit INTEGER NOT NULL CHECK(long_limit BETWEEN 1 AND 250))',
       );
+      // Older installations already have sync_rate. Serialize migration with
+      // the background worker and preserve the user's rate limits.
+      await db.transaction((txn) async {
+        final columns = await txn.rawQuery('PRAGMA table_info(sync_rate)');
+        if (!columns.any((column) => column['name'] == 'allow_http')) {
+          await txn.execute(
+            'ALTER TABLE sync_rate ADD COLUMN allow_http INTEGER NOT NULL '
+            'DEFAULT 0 CHECK(allow_http IN (0,1))',
+          );
+        }
+      }, exclusive: true);
     },
   );
 }
 
 class CloudRate {
   final bool enabled;
+  final bool allowHttp;
   final int one, ten;
-  const CloudRate({this.enabled = true, this.one = 10, this.ten = 90});
+  const CloudRate({
+    this.enabled = true,
+    this.one = 10,
+    this.ten = 90,
+    this.allowHttp = false,
+  });
   bool get valid => one >= 1 && one <= 30 && ten >= 1 && ten <= 250;
   static CloudRate fromRow(Map<String, Object?>? row) {
     if (row == null) {
@@ -64,7 +81,12 @@ class CloudRate {
     if (flag is! int || (flag != 0 && flag != 1) || a is! int || b is! int) {
       return const CloudRate();
     }
-    final value = CloudRate(enabled: flag == 1, one: a, ten: b);
+    final value = CloudRate(
+      enabled: flag == 1,
+      one: a,
+      ten: b,
+      allowHttp: row['allow_http'] == 1,
+    );
     return value.valid ? value : const CloudRate();
   }
 }
@@ -94,6 +116,7 @@ Future<void> saveCloudRate(CloudRate rate) async {
     'enabled': rate.enabled ? 1 : 0,
     'short_limit': rate.one,
     'long_limit': rate.ten,
+    'allow_http': rate.allowHttp ? 1 : 0,
   }, conflictAlgorithm: ConflictAlgorithm.replace);
 }
 

@@ -52,16 +52,19 @@ List<String> cloudDirectory(String? value) {
   return parts;
 }
 
-Uri cloudRoot(CloudMap config) {
+Uri cloudRoot(CloudMap config, {bool allowHttp = false}) {
   final u = Uri.tryParse(config['url']!.trim());
   if (u == null ||
-      u.scheme != 'https' ||
+      (u.scheme != 'https' && u.scheme != 'http') ||
       u.host.isEmpty ||
       u.userInfo.isNotEmpty ||
       u.hasQuery ||
       u.hasFragment ||
       u.pathSegments.any((e) => e == '.' || e == '..' || e.contains('/'))) {
     throw const CloudIssue('address');
+  }
+  if (u.scheme == 'http' && !allowHttp) {
+    throw const CloudIssue('httpDisabled');
   }
   final s3 = config['kind'] == 'S3';
   if (s3 &&
@@ -98,7 +101,8 @@ abstract interface class ReclaimableStorage implements CloudStorage {
 
 class RemoteFiles implements ReclaimableStorage {
   final CloudMap config;
-  late final Uri root = cloudRoot(config);
+  // HTTP consent is checked when adding or editing a connection.
+  late final Uri root = cloudRoot(config, allowHttp: true);
   final HttpClient _client = HttpClient()
     ..connectionTimeout = const Duration(seconds: 15)
     ..autoUncompress = false;

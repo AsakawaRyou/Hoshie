@@ -17,6 +17,45 @@ void main() {
     'writeMode': 'compatible',
   };
   final s3 = {...dav, 'kind': 'S3', 'bucket': 'demo', 'region': 'auto'};
+  test('HTTP requires opt-in for WebDAV and S3 without weakening URL checks', () {
+    for (final base in [dav, s3]) {
+      final fields = {
+        'url': 'http://example.invalid:8080/dav/',
+        'user': 'new',
+        'secret': 'new',
+      };
+      expect(
+        () => editedCloudConfig(base, fields),
+        throwsA(isA<CloudIssue>().having((e) => e.code, 'code', 'httpDisabled')),
+      );
+      final saved = editedCloudConfig(base, fields, allowHttp: true);
+      final client = RemoteFiles(saved);
+      try {
+        expect(client.root.scheme, 'http');
+        expect(client.root.port, 8080);
+        expect(client.root.path, base == dav
+            ? '/dav/hoshie-app-data/'
+            : '/dav/demo/hoshie-app-data/');
+      } finally {
+        client.close();
+      }
+      expect(
+        () => editedCloudConfig(base, {'url': fields['url']!}, allowHttp: true),
+        throwsA(isA<CloudIssue>().having((e) => e.code, 'code', 'editCredentials')),
+      );
+      for (final url in [
+        'ftp://example.invalid',
+        'http://a:b@example.invalid',
+        'http://example.invalid/?key=value',
+        'http://example.invalid/#fragment',
+      ]) {
+        expect(
+          () => editedCloudConfig(base, {...fields, 'url': url}, allowHttp: true),
+          throwsA(isA<CloudIssue>().having((e) => e.code, 'code', 'address')),
+        );
+      }
+    }
+  });
   test('optional nested folder follows URL and bucket and can be cleared', () {
     for (final base in [dav, s3]) {
       final edited = editedCloudConfig(base, {'directory': ' /我的 备份//作品/ '});

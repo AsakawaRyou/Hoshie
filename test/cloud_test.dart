@@ -48,6 +48,35 @@ class _StalledClient extends Fake implements HttpClient {
 }
 
 void main() {
+  testWidgets('HTTP 未获允许时新增连接的测试和验证均不发请求', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(560, 1500));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(home: CloudPage(NoDatabase(), Directory.systemTemp)),
+    );
+    for (final entry in {
+      'url': 'http://example.invalid/dav/',
+      'user': 'alice',
+      'secret': 'test',
+    }.entries) {
+      await tester.enterText(
+        find.byKey(ValueKey('WebDAV-${entry.key}')),
+        entry.value,
+      );
+    }
+    final client = _StalledClient();
+    for (final action in ['测试连接', '验证并同步']) {
+      await HttpOverrides.runZoned(
+        () => tester.tap(find.text(action)),
+        createHttpClient: (_) => client,
+      );
+      await tester.pumpAndSettle();
+      expect(client.requests, 0);
+      expect(find.textContaining('允许 HTTP 连接云同步'), findsOneWidget);
+      expect(cloudRunner.config, isNull);
+    }
+  });
+
   testWidgets('进入编辑连接会取消无响应的同步，无需等待旧请求超时即可保存', (tester) async {
     final client = _StalledClient();
     final db = _LinkedDb();

@@ -133,10 +133,10 @@ String _c(String k) {
     'user': ['用户名', '使用者名稱', 'Username', 'ユーザー名'],
     'password': ['应用密码', '應用程式密碼', 'App password', 'アプリパスワード'],
     'url': [
-      '现有目录地址（HTTPS）',
-      '現有目錄網址（HTTPS）',
-      'Existing folder URL (HTTPS)',
-      '既存フォルダの URL（HTTPS）',
+      '现有目录地址',
+      '現有目錄網址',
+      'Existing folder URL',
+      '既存フォルダの URL',
     ],
     'connect': ['验证并同步', '驗證並同步', 'Verify and sync', '検証して同期'],
     'test': ['测试连接', '測試連線', 'Test connection', '接続テスト'],
@@ -206,10 +206,16 @@ String _c(String k) {
       '上書きしますか？未同期の変更は失われ、元に戻せません。',
     ],
     'address': [
-      '请检查 HTTPS 地址和连接参数',
-      '請檢查 HTTPS 網址和連線參數',
-      'Check HTTPS URL and connection settings',
-      'HTTPS URL と接続設定を確認してください',
+      '请检查服务器地址和连接参数',
+      '請檢查伺服器網址和連線參數',
+      'Check the server URL and connection settings',
+      'サーバーの URL と接続設定を確認してください',
+    ],
+    'httpDisabled': [
+      '请使用 HTTPS，或在高级设置中开启「允许 HTTP 连接云同步」并保存。',
+      '請使用 HTTPS，或在進階設定中開啟「允許 HTTP 連線進行雲端同步」並儲存。',
+      'Use HTTPS or enable “Allow HTTP for cloud sync” in Advanced settings and save.',
+      'HTTPS を使用するか、詳細設定で「クラウド同期で HTTP 接続を許可」をオンにして保存してください。',
     ],
     'failed': [
       '同步失败，请检查网络、地址和凭据',
@@ -503,6 +509,19 @@ class _CloudPageState extends State<CloudPage>
   void onCloudReload() => setState(() => notice = '');
 
   final runner = cloudRunner;
+  late Future<bool> _httpSetting = _loadHttpSetting();
+
+  Future<void> _openAdvanced() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (_) => const _AdvancedSyncPage()),
+    );
+    if (!mounted) return;
+    setState(() {
+      _httpSetting = _loadHttpSetting();
+      if (notice == 'httpDisabled') notice = '';
+    });
+  }
+
   final draft = <String, String>{
     'kind': 'WebDAV',
     'url': '',
@@ -686,7 +705,11 @@ class _CloudPageState extends State<CloudPage>
       if (cfg['kind'] == 'S3' && (cfg['region'] ?? '').trim().isEmpty) {
         throw const CloudIssue('regionRequired');
       }
-      cloudRoot(cfg);
+      if (setup || action == 'test') {
+        final allowHttp = await _httpSetting;
+        if (!mounted) return;
+        cloudRoot(cfg, allowHttp: allowHttp);
+      }
       if (action == 'test') {
         final client = RemoteFiles(cfg);
         try {
@@ -862,7 +885,7 @@ class _CloudPageState extends State<CloudPage>
                       ],
                     ),
                     const SizedBox(height: 18),
-                    field('url', s3 ? 'Endpoint (HTTPS)' : _c('url')),
+                    _cloudUrlField(s3, _httpSetting, field),
                     if (s3) ...[
                       field('bucket', 'Bucket'),
                       field('region', 'Region'),
@@ -881,7 +904,7 @@ class _CloudPageState extends State<CloudPage>
                       cfg['kind']!,
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
-                    Text(cloudRoot(cfg).toString(), style: style),
+                    Text(cloudRoot(cfg, allowHttp: true).toString(), style: style),
                     if (!migrating)
                       Align(
                         alignment: AlignmentDirectional.centerStart,
@@ -916,13 +939,7 @@ class _CloudPageState extends State<CloudPage>
                     contentPadding: EdgeInsets.zero,
                     title: Text(_rateText('advanced')),
                     trailing: const Icon(Icons.chevron_right),
-                    onTap: busy
-                        ? null
-                        : () => Navigator.of(context).push<void>(
-                            MaterialPageRoute<void>(
-                              builder: (_) => const _AdvancedSyncPage(),
-                            ),
-                          ),
+                    onTap: busy ? null : _openAdvanced,
                   ),
                   const SizedBox(height: 20),
                   if (!busy)
