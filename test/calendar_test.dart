@@ -48,6 +48,25 @@ void main() {
     expect((data['paidByMonth'] as Map)['2028-02'], [amount(unit, 0)]);
     expect(data.containsKey('completed'), isFalse);
   });
+  test('拉高近期稿件时可展示超过五条逾期或同日安排，缓存最多六十四条', () {
+    final rows = <RowData>[
+      for (int id = 1; id <= 70; id++)
+        {
+          'id': id,
+          'title': '稿件$id',
+          'stage': '排队',
+          'due': id <= 7 ? '2028-02-28' : '2028-02-29',
+          'price': 0,
+          'paid': 0,
+        },
+    ];
+    final data = homeWidgetData(calendarEvents(rows), rows, DateTime(2028, 2, 29));
+    final agenda = data['agenda'] as List;
+    expect(agenda, hasLength(64));
+    expect(agenda.where((row) => row['date'] == '2028-02-28'), hasLength(7));
+    expect(agenda.map((row) => row['orderId']), List.generate(64, (i) => i + 1));
+  });
+
   test('稿件统计按近十二个自然月逐币种计算净实付，跨月移除最早月份', () {
     final rows = <RowData>[
       {

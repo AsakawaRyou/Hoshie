@@ -7,9 +7,12 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
+import android.util.SizeF
+import kotlin.math.ceil
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -20,6 +23,22 @@ internal const val STATS_ACTION = "com.hoshieapp.WIDGET_STATS"
 internal const val ADD_ACTION = "com.hoshieapp.WIDGET_ADD"
 internal const val ACTIVE_ACTION = "com.hoshieapp.WIDGET_ACTIVE"
 internal const val UNPAID_ACTION = "com.hoshieapp.WIDGET_UNPAID"
+
+// Fixed header and card padding take 46dp. Allow compact rows when the
+// launcher only gives a two-cell widget 120dp, and expand for larger fonts.
+internal class AgendaSizing(fontScale: Float) {
+    private val minRow = maxOf(24, ceil(18 * fontScale).toInt() + 6)
+    fun limit(heightDp: Int) = ((heightDp - 46) / minRow).coerceAtLeast(1)
+    fun heightFor(rows: Int) = 46 + rows * minRow
+
+    // Keep every common phone size even if the launcher reports a much smaller
+    // maximum. Reserve four of Android's 16 variants for taller layouts.
+    fun variants(items: Int, reportedHeight: Int): List<Int> {
+        val last = minOf(items, maxOf(12, limit(reportedHeight)))
+        if (last <= 16) return (1..last).toList()
+        return (1..12).toList() + (1..4).map { 12 + it * (last - 12) / 4 }
+    }
+}
 
 class AgendaWidget : HoshieWidget()
 class StatsWidget : HoshieWidget()
@@ -73,17 +92,28 @@ internal object HoshieWidgets {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
-    fun update(context: Context, manager: AppWidgetManager, ids: IntArray, stats: Boolean) {
+    private fun snapshot(context: Context): JSONObject {
         val raw = prefs(context).getString("snapshot", null)
-        val data = runCatching { JSONObject(raw ?: "{}") }.getOrDefault(JSONObject())
+        return runCatching { JSONObject(raw ?: "{}") }.getOrDefault(JSONObject())
+    }
+
+    private fun localized(context: Context, data: JSONObject): Context {
         val locale = data.optString("locale")
-        val labels = if (locale.isEmpty()) context else context.createConfigurationContext(
+        if (locale.isEmpty()) return context
+        return context.createConfigurationContext(
             Configuration(context.resources.configuration).apply {
                 setLocale(Locale.forLanguageTag(locale))
             }
         )
-        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-        for (id in ids) {
+    }
+
+    private fun today() = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
+    fun update(context: Context, manager: AppWidgetManager, ids: IntArray, stats: Boolean) {
+        val data = snapshot(context)
+        val labels = localized(context, data)
+        val today = today()
+        fun newCard(): RemoteViews {
             val layout = if (stats) R.layout.widget_stats else R.layout.widget_agenda
             val views = RemoteViews(context.packageName, layout)
             views.setTextViewText(R.id.widget_title, labels.getString(
@@ -92,15 +122,62 @@ internal object HoshieWidgets {
             views.setOnClickPendingIntent(R.id.widget_card, tap(context, HOME_ACTION))
             views.setContentDescription(R.id.widget_add, labels.getString(R.string.widget_add))
             views.setOnClickPendingIntent(R.id.widget_add, tap(context, ADD_ACTION))
-            val options = manager.getAppWidgetOptions(id)
-            val landscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-            val height = options.getInt(if (landscape) AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT
-                else AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 148)
-            if (!data.has("agenda")) {
+            return views
+        }
+        val rows = data.optJSONArray("agenda")
+        val agenda = if (stats) emptyList() else (0 until (rows?.length() ?: 0)).mapNotNull { i ->
+            val item = rows?.optJSONObject(i) ?: return@mapNotNull null
+            val day = item.optString("date")
+            item.takeIf { day.length == 10 && (!it.optBoolean("start") || day >= today) }
+        }
+        val orderTaps = mutableMapOf<Pair<Long, String>, PendingIntent>()
+        fun agendaCard(limit: Int): RemoteViews {
+            val card = newCard()
+            card.removeAllViews(R.id.widget_body)
+            for (item in agenda.take(limit)) {
+                val day = item.optString("date")
+                val start = item.optBoolean("start")
+                val badge = when {
+                    start -> R.id.event_start
+                    day < today -> R.id.event_overdue
+                    else -> R.id.event_due
+                }
+                val row = RemoteViews(labels.packageName, R.layout.widget_agenda_item)
+                row.setTextViewText(R.id.event_date, if (day == today)
+                    labels.getString(R.string.widget_today) else day.substring(5).replace('-', '/'))
+                for (view in listOf(R.id.event_start, R.id.event_due, R.id.event_overdue)) {
+                    row.setViewVisibility(view, if (view == badge) View.VISIBLE else View.GONE)
+                }
+                row.setTextViewText(badge, labels.getString(
+                    if (start) R.string.widget_start else R.string.widget_due))
+                row.setTextViewText(R.id.event_title, item.optString("title"))
+                val orderId = item.optLong("orderId")
+                if (orderId > 0) {
+                    val intent = orderTaps.getOrPut(orderId to day) {
+                        tap(context, "com.hoshieapp.WIDGET_ORDER", orderId, day)
+                    }
+                    row.setOnClickPendingIntent(R.id.event_row, intent)
+                }
+                card.addView(R.id.widget_body, row)
+            }
+            card.setViewVisibility(R.id.widget_empty, if (agenda.isEmpty()) View.VISIBLE else View.GONE)
+            card.setViewVisibility(R.id.widget_body, if (agenda.isEmpty()) View.GONE else View.VISIBLE)
+            card.setTextViewText(R.id.widget_empty, labels.getString(R.string.widget_none))
+            return card
+        }
+        for (id in ids) {
+            val views = if (!data.has("agenda")) {
+                val views = newCard()
                 views.setViewVisibility(R.id.widget_body, View.GONE)
                 views.setViewVisibility(R.id.widget_empty, View.VISIBLE)
                 views.setTextViewText(R.id.widget_empty, labels.getString(R.string.widget_open))
+                views
             } else if (stats) {
+                val views = newCard()
+                val options = manager.getAppWidgetOptions(id)
+                val landscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                val height = options.getInt(if (landscape) AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT
+                    else AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 148)
                 views.setViewVisibility(R.id.widget_body, View.VISIBLE)
                 views.setViewVisibility(R.id.widget_empty, View.GONE)
                 views.setTextViewText(R.id.active_label, labels.getString(R.string.widget_active))
@@ -124,42 +201,26 @@ internal object HoshieWidgets {
                 views.setTextViewText(R.id.second_amount, amounts?.optString(1))
                 views.setViewVisibility(R.id.second_amount, if (showSecond) View.VISIBLE else View.GONE)
                 views.setOnClickPendingIntent(R.id.amount_panel, tap(context, STATS_ACTION))
+                views
+            } else if (agenda.size <= 1) {
+                agendaCard(agenda.size)
             } else {
-                val rows = data.optJSONArray("agenda")
-                val limit = ((height - 50) / 33).coerceIn(1, 5)
-                var count = 0
-                views.removeAllViews(R.id.widget_body)
-                for (i in 0 until (rows?.length() ?: 0)) {
-                    val item = rows?.optJSONObject(i) ?: continue
-                    val day = item.optString("date")
-                    val start = item.optBoolean("start")
-                    if (day.length != 10 || (start && day < today)) continue
-                    // Reevaluate at each launcher refresh, including after midnight.
-                    val badge = when {
-                        start -> R.id.event_start
-                        day < today -> R.id.event_overdue
-                        else -> R.id.event_due
-                    }
-                    val row = RemoteViews(context.packageName, R.layout.widget_agenda_item)
-                    row.setTextViewText(R.id.event_date, if (day == today)
-                        labels.getString(R.string.widget_today) else day.substring(5).replace('-', '/'))
-                    for (view in listOf(R.id.event_start, R.id.event_due, R.id.event_overdue)) {
-                        row.setViewVisibility(view, if (view == badge) View.VISIBLE else View.GONE)
-                    }
-                    row.setTextViewText(badge, labels.getString(
-                        if (start) R.string.widget_start else R.string.widget_due))
-                    row.setTextViewText(R.id.event_title, item.optString("title"))
-                    val orderId = item.optLong("orderId")
-                    if (orderId > 0) {
-                        row.setOnClickPendingIntent(R.id.event_row,
-                            tap(context, "com.hoshieapp.WIDGET_ORDER", orderId, day))
-                    }
-                    views.addView(R.id.widget_body, row)
-                    if (++count >= limit) break
+                val options = manager.getAppWidgetOptions(id)
+                val sizing = AgendaSizing(context.resources.configuration.fontScale)
+                val portrait = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
+                    .takeIf { it > 0 } ?: 148
+                val landscape = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
+                    .takeIf { it > 0 } ?: portrait
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    RemoteViews(sizing.variants(agenda.size, maxOf(portrait, landscape)).associate { count ->
+                        SizeF(1f, sizing.heightFor(count).toFloat()) to agendaCard(count)
+                    })
+                } else {
+                    val tall = minOf(agenda.size, sizing.limit(portrait))
+                    val wide = minOf(agenda.size, sizing.limit(landscape))
+                    if (tall == wide) agendaCard(tall)
+                    else RemoteViews(agendaCard(wide), agendaCard(tall))
                 }
-                views.setViewVisibility(R.id.widget_empty, if (count == 0) View.VISIBLE else View.GONE)
-                views.setViewVisibility(R.id.widget_body, if (count == 0) View.GONE else View.VISIBLE)
-                views.setTextViewText(R.id.widget_empty, labels.getString(R.string.widget_none))
             }
             manager.updateAppWidget(id, views)
         }

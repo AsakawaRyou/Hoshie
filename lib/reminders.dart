@@ -10,15 +10,15 @@ Map<String, Object> homeWidgetData(
   final today = dateKey(now);
   final days = events.keys.toList()..sort();
   final agenda = <Map<String, Object>>[];
+  const maxEntries = 64;
   for (final day in days) {
     // calendarEvents only includes ongoing orders. Retain their missed
     // deadlines, but never a past start date or an artist event.
     final past = day.compareTo(today) < 0;
-    if (past && agenda.length >= 5) continue;
     final entries = events[day]!.where(
       (e) => !e.artistEvent && (!past || !e.start),
     );
-    for (final e in entries.take(past ? 5 - agenda.length : 5)) {
+    for (final e in entries.take(maxEntries - agenda.length)) {
       final title = e.order['title'] as String;
       agenda.add({
         'orderId': e.order['id'] as int,
@@ -27,7 +27,7 @@ Map<String, Object> homeWidgetData(
         'title': String.fromCharCodes(title.runes.take(80)),
       });
     }
-    if (agenda.length >= 64) break;
+    if (agenda.length == maxEntries) break;
   }
   return {
     'asOf': today,
