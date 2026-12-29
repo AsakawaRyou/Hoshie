@@ -24,12 +24,18 @@ internal const val ADD_ACTION = "com.hoshieapp.WIDGET_ADD"
 internal const val ACTIVE_ACTION = "com.hoshieapp.WIDGET_ACTIVE"
 internal const val UNPAID_ACTION = "com.hoshieapp.WIDGET_UNPAID"
 
-// Fixed header and card padding take 46dp. Allow compact rows when the
-// launcher only gives a two-cell widget 120dp, and expand for larger fonts.
 internal class AgendaSizing(fontScale: Float) {
-    private val minRow = maxOf(24, ceil(18 * fontScale).toInt() + 6)
-    fun limit(heightDp: Int) = ((heightDp - 46) / minRow).coerceAtLeast(1)
-    fun heightFor(rows: Int) = 46 + rows * minRow
+    private val header = 46
+    private val compactRow = maxOf(24, ceil(18 * fontScale).toInt() + 6)
+    private val regularRow = maxOf(32, compactRow)
+
+    // Fit three rows in a 120dp card, but give taller cards more breathing room.
+    fun heightFor(rows: Int) = header + rows * (if (rows <= 3) compactRow else regularRow)
+
+    fun limit(heightDp: Int): Int {
+        val available = (heightDp - header).coerceAtLeast(0)
+        return maxOf((available / compactRow).coerceIn(1, 3), available / regularRow)
+    }
 
     // Keep every common phone size even if the launcher reports a much smaller
     // maximum. Reserve four of Android's 16 variants for taller layouts.
