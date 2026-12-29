@@ -156,7 +156,10 @@ internal object HoshieWidgets {
                 }
                 row.setTextViewText(badge, labels.getString(
                     if (start) R.string.widget_start else R.string.widget_due))
-                row.setTextViewText(R.id.event_title, item.optString("title"))
+                val title = item.optString("title")
+                val artist = item.optString("artist").trim()
+                val label = listOf(title, artist).filter { it.isNotBlank() }.joinToString(" · ")
+                row.setTextViewText(R.id.event_title, label)
                 val orderId = item.optLong("orderId")
                 if (orderId > 0) {
                     val intent = orderTaps.getOrPut(orderId to day) {

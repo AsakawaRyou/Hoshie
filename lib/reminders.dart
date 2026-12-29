@@ -20,11 +20,13 @@ Map<String, Object> homeWidgetData(
     );
     for (final e in entries.take(maxEntries - agenda.length)) {
       final title = e.order['title'] as String;
+      final artist = (e.order['artist'] as String?)?.trim() ?? '';
       agenda.add({
         'orderId': e.order['id'] as int,
         'date': day,
         'start': e.start,
         'title': String.fromCharCodes(title.runes.take(80)),
+        if (artist.isNotEmpty) 'artist': String.fromCharCodes(artist.runes.take(80)),
       });
     }
     if (agenda.length == maxEntries) break;

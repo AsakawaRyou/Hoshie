@@ -25,17 +25,18 @@ void main() {
       'price': 300, 'paid': stage == '完成' ? 300 : 100, 'currency': 'CNY',
     };
     final rows = [
-      order(1, '排队', '2028-03-01'),
+      order(1, '排队', '2028-03-01')..['artist'] = '  小明  ',
       order(2, '排队', '2028-02-28')..['scheduled'] = '2028-02-27',
       order(3, '完成', '2028-02-26'),
       order(4, '取消', '2028-02-26'),
-      order(5, '排队', '2028-02-29'),
+      order(5, '排队', '2028-02-29')..['artist'] = '  ',
     ];
     final events = calendarEvents(rows);
     events['2028-02-29']!.add(OrderEvent({}, true, '2028-02-29', artistEvent: true));
     final data = homeWidgetData(events, rows, DateTime(2028, 2, 29, 18));
     final agenda = data['agenda'] as List;
     expect(agenda.map((row) => row['title']), ['稿件2', '稿件5', '稿件1']);
+    expect(agenda.map((row) => row['artist']), [null, null, '小明']);
     expect(agenda.map((row) => row['orderId']), [2, 5, 1]);
     expect(agenda.first['date'], '2028-02-28');
     expect(agenda.first['start'], isFalse);
