@@ -235,6 +235,12 @@ const translations = <String, List<String>>{
   "起始日": ["起始日", "起始日", "From", "開始日"],
   "结束日": ["结束日", "結束日", "Through", "終了日"],
   "每月明细": ["每月明细", "每月明細", "Monthly details", "月別明細"],
+  "以下各项统计全部约稿，不限于近十二个月。": [
+    "以下各项统计全部约稿，不限于近十二个月。",
+    "以下各項統計所有委託，不限於近十二個月。",
+    "The breakdowns below cover all commissions, regardless of date.",
+    "以下の集計は過去12か月に限らず、すべての依頼が対象です。",
+  ],
   "不提醒": ["不提醒", "不提醒", "No reminder", "通知しない"],
   "进度日期": ["进度日期", "進度日期", "Stage date", "進捗日"],
   "暂无可退款金额": ["暂无可退款金额", "暫無可退款金額", "No refundable balance", "返金可能な金額がありません"],

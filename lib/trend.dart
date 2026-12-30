@@ -32,12 +32,22 @@ class _SpendingTrendState extends State<SpendingTrend> {
     final values = byCount
         ? <int>[for (final m in months) orderCounts(widget.orders, m)[2]]
         : <int>[for (final row in sums) row[code] ?? 0];
-    String display(int pos) =>
-        byCount ? orderCount(values[pos]) : amount(code, values[pos]);
+    String display(int value) =>
+        byCount ? orderCount(value) : amount(code, value);
+    final total = values.fold<int>(0, (sum, value) => sum + value);
     final month = months[index];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 22, bottom: 10),
+          child: Text(
+            "${tr('近十二个月')} · ${display(total)}",
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: Wrap(
@@ -75,7 +85,7 @@ class _SpendingTrendState extends State<SpendingTrend> {
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
-                      display(index),
+                      display(values[index]),
                       style: theme.textTheme.titleLarge?.copyWith(
                         color: c.primary,
                         fontWeight: FontWeight.w600,
@@ -108,7 +118,7 @@ class _SpendingTrendState extends State<SpendingTrend> {
                       button: true,
                       selected: i == index,
                       label:
-                          '${dateKey(months[i]).substring(0, 7)} · ${display(i)}',
+                          '${dateKey(months[i]).substring(0, 7)} · ${display(values[i])}',
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onTap: () => setState(() => index = i),

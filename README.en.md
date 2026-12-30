@@ -14,6 +14,7 @@ Built with Flutter, Hoshie helps you manage the artwork you commission. **Availa
 - Custom tags and advanced filtering
 - Local data backup and restore
 - Customizable appearance (supports Material Design 3 and Minimal monochrome themes)
+- Home screen widgets on Android
 - WebDAV and S3 cloud sync support
 - Multi-language support (Simplified Chinese / Traditional Chinese / English / Japanese)
 - **Open source and ad-free**

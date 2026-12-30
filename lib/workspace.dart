@@ -380,15 +380,6 @@ class StatsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final now = DateTime.now();
     final theme = Theme.of(context);
-    Widget heading(String label) => Padding(
-      padding: const EdgeInsets.only(top: 22, bottom: 10),
-      child: Text(
-        tr(label),
-        style: theme.textTheme.titleMedium?.copyWith(
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    );
     Widget breakdown(String field, String title) {
       final groups = <String, List<RowData>>{};
       for (final o in orders) {
@@ -428,7 +419,6 @@ class StatsPage extends StatelessWidget {
           if (orders.any((o) => installments(o).any((p) => p['paidOn'] == '')))
             Text(tr('未填写付款日期的金额仅计入累计实付。')),
           OrderCounts(orders, now, onSelect: (f) => Navigator.pop(context, f)),
-          heading('近十二个月'),
           SpendingTrend(orders, now),
           ExpansionTile(
             title: Text(tr('每月明细')),
@@ -452,6 +442,15 @@ class StatsPage extends StatelessWidget {
                   },
                 ),
             ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 16, bottom: 4),
+            child: Text(
+              tr('以下各项统计全部约稿，不限于近十二个月。'),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
           ),
           breakdown('artist', '按画师'),
           breakdown('platform', '按平台'),
