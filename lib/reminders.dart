@@ -304,7 +304,7 @@ class _ReminderPageState extends State<ReminderPage>
                     days == 0
                         ? tr('当天')
                         : days == 1
-                        ? tr('提前1天')
+                        ? tr('提前 1 天')
                         : tr('提前 {} 天', days),
                   ),
                   showCheckmark: true,

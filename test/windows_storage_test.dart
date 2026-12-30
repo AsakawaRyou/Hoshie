@@ -5,6 +5,7 @@ import 'package:hoshie/windows_report.dart';
 import 'package:hoshie/main.dart'
     show
         windowsAlertTimes,
+        windowsReminderSettings,
         OrderEvent,
         snapshot,
         checkSnapshot,
@@ -19,6 +20,35 @@ import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart' as p;
 
 void main() {
+  test('Windows 首次开启提醒后，修改交稿日期不影响排单通知', () {
+    final config = windowsReminderSettings(null)
+      ..['enabled'] = true
+      ..['leads'] = [0, 1, 3]
+      ..['customLeads'] = [14];
+    final saved = windowsReminderSettings(jsonEncode(config));
+    expect(saved['startLeads'], [0]);
+    expect(saved['startCustom'], isEmpty);
+    final start = OrderEvent({'id': 1}, true, '2027-01-10');
+    final due = OrderEvent({'id': 1}, false, '2027-01-10');
+    expect(windowsAlertTimes(start, saved), [DateTime(2027, 1, 10, 9)]);
+    expect(windowsAlertTimes(due, saved), [
+      DateTime(2027, 1, 10, 9),
+      DateTime(2027, 1, 9, 9),
+      DateTime(2027, 1, 7, 9),
+    ]);
+  });
+
+  test('Windows 旧版共用提醒日期只继承一次，保留独立的排单设置', () {
+    final config = windowsReminderSettings('{"lead":3,"customLeads":[14]}')
+      ..['leads'] = [1]
+      ..['customLeads'] = [21];
+    final saved = windowsReminderSettings(jsonEncode(config));
+    expect(saved['startLeads'], [3]);
+    expect(saved['startCustom'], [14]);
+    expect(saved['leads'], [1]);
+    expect(saved['customLeads'], [21]);
+  });
+
   test('Windows 提醒按自然日跨年，固定提醒优先且可以关闭', () {
     final event = OrderEvent({'id': 1}, false, '2027-01-01');
     final config = {

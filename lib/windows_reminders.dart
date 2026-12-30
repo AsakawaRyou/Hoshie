@@ -35,6 +35,21 @@ Iterable<DateTime> windowsAlertTimes(
   }
 }
 
+Map<String, dynamic> windowsReminderSettings(String? raw) {
+  final config = <String, dynamic>{
+    'enabled': false,
+    'allowed': true,
+    'start': true,
+    'due': true,
+    'minutes': 540,
+    if (raw != null) ...jsonDecode(raw) as Map<String, dynamic>,
+  };
+  // Snapshot legacy shared dates before either reminder is edited.
+  config['startLeads'] ??= selectedReminders(config);
+  config['startCustom'] ??= validDays(config['customLeads']);
+  return config;
+}
+
 final _desktopReminders = _DesktopReminders();
 
 class _DesktopReminders {
@@ -52,14 +67,7 @@ class _DesktopReminders {
   ]) async {
     if (_config == null) {
       final raw = await _vault.read(key: key);
-      _config = {
-        'enabled': false,
-        'allowed': true,
-        'start': true,
-        'due': true,
-        'minutes': 540,
-        if (raw != null) ...jsonDecode(raw) as Map<String, dynamic>,
-      };
+      _config = windowsReminderSettings(raw);
     }
     if (changes.isNotEmpty) {
       final next = {..._config!, ...changes};
