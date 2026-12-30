@@ -635,7 +635,7 @@ Widget directoryEmpty(BuildContext context, String text, IconData icon) {
   );
 }
 
-const orderFilters = ['全部', '进行中', '待付款', '已完成', '已取消', '计划中'];
+const orderFilters = ['全部', '进行中', '待付款', '已完成', '已逾期', '已取消', '计划中'];
 
 class _HomeState extends State<Home>
     with WidgetsBindingObserver, CloudSyncSurface<Home> {
@@ -865,8 +865,9 @@ class _HomeState extends State<Home>
     if (result != null && mounted) {
       setState(() {
         advanced = result;
+        final selected = orderFilters[filter];
         if ((result.groups['kind']?.isNotEmpty ?? false) &&
-            [1, 3, 4, 5].contains(filter)) {
+            (classes.contains(selected) || selected == '已逾期')) {
           filter = 0;
         }
         folded.clear();
@@ -1463,27 +1464,26 @@ class _HomeState extends State<Home>
     }
   }
 
-  List<RowData> visibleOrders() => orders
-      .where(
-        (o) =>
-            advanced.accepts(o) &&
-            [
-              true,
-              active(o),
-              balance(o) > 0,
-              kind(o) == '已完成',
-              kind(o) == '已取消',
-              kind(o) == '计划中',
-            ][filter] &&
-            [
-              o['title'],
-              o['artist'],
-              displayOption('platform', o['platform']),
-              o['oc'],
-              for (final tag in orderTags(o)) tag['name'],
-            ].join(' ').toLowerCase().contains(query),
-      )
-      .toList();
+  List<RowData> visibleOrders() {
+    final selected = orderFilters[filter];
+    final now = DateTime.now();
+    return orders.where((o) {
+      final matches = switch (selected) {
+        '全部' => true,
+        '待付款' => balance(o) > 0,
+        '已逾期' => (daysLeft(o, now) ?? 0) < 0,
+        _ => kind(o) == selected,
+      };
+      if (!matches || !advanced.accepts(o)) return false;
+      return [
+        o['title'],
+        o['artist'],
+        displayOption('platform', o['platform']),
+        o['oc'],
+        for (final tag in orderTags(o)) tag['name'],
+      ].join(' ').toLowerCase().contains(query);
+    }).toList();
+  }
   Widget list(List<RowData> shown) {
     return ListView(
       key: ValueKey(listRevision),

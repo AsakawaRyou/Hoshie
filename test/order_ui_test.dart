@@ -18,7 +18,7 @@ void main() {
     expect(days('2024-02-27'), 0);
     expect(days(''), 0);
     expect(days('2024-02-30'), 0);
-    expect(orderFilters, ['全部', '进行中', '待付款', '已完成', '已取消', '计划中']);
+    expect(orderFilters, ['全部', '进行中', '待付款', '已完成', '已逾期', '已取消', '计划中']);
   });
 
   testWidgets('详情标题右侧显示原币总额，完成日期显示逾期天数', (tester) async {

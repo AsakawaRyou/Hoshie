@@ -16,6 +16,7 @@ import 'package:hoshie/main.dart'
         Home,
         Details,
         OrderCalendar,
+        OrderListRow,
         HomePendingSummary,
         StatsPage,
         documents,
@@ -31,6 +32,7 @@ import 'package:sqflite/sqflite.dart' show Database, Transaction;
 class _Db extends Fake implements Database, Transaction {
   int reads = 0;
   int paid = 0;
+  List<RowData> extraOrders = [];
 
   @override
   dynamic noSuchMethod(Invocation call) {
@@ -49,7 +51,7 @@ class _Db extends Fake implements Database, Transaction {
             'actual': paid,
             'paidOn': dateKey(DateTime.now()),
           },
-        if (args.first.toString().startsWith('SELECT * FROM orders'))
+        if (args.first.toString().startsWith('SELECT * FROM orders')) ...[
           {
             'id': 42,
             'title': '星空',
@@ -68,6 +70,8 @@ class _Db extends Fake implements Database, Transaction {
             'note': '',
             'photo': '',
           },
+          ...extraOrders,
+        ],
       ]);
     }
     return super.noSuchMethod(call);
@@ -900,6 +904,44 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<Editor>(find.byType(Editor)).item, isNull);
   });
+  testWidgets('已逾期仅显示交稿日早于今天的进行中稿件，已取消筛选仍可恢复', (tester) async {
+    final old = choices;
+    addTearDown(() => choices = old);
+    choices = [
+      for (final (i, name) in classes.indexed)
+        {'id': i + 1, 'category': 'stage', 'name': name, 'kind': name},
+    ];
+    FlutterSecureStorage.setMockInitialValues({
+      'hoshie.autoCheckUpdates': '0',
+      'hoshie.orders.filter': '已取消',
+    });
+    final db = _Db();
+    final sample = (await db.rawQuery('SELECT * FROM orders')).single;
+    final now = DateTime.now();
+    String day(int offset) => dateKey(DateTime(now.year, now.month, now.day + offset));
+    db.extraOrders = [
+      for (final (i, stage) in classes.indexed)
+        {...sample, 'id': i, 'stage': stage, 'title': '昨日$stage', 'due': day(-1)},
+      for (final offset in [0, 1])
+        {...sample, 'id': 10 + offset, 'stage': '进行中', 'due': day(offset)},
+      {...sample, 'id': 12, 'stage': '进行中', 'due': ''},
+    ];
+    await tester.pumpWidget(
+      MaterialApp(home: Home(db, Directory('.'), 0, () {}, (_) {})),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.assignment_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('昨日已取消'), findsOneWidget);
+    final overdue = find.widgetWithText(ChoiceChip, '已逾期');
+    await tester.ensureVisible(overdue);
+    await tester.pumpAndSettle();
+    await tester.tap(overdue);
+    await tester.pumpAndSettle();
+    expect(find.byType(OrderListRow), findsOneWidget);
+    expect(find.text('昨日进行中'), findsOneWidget);
+  });
+
   testWidgets('冷启动打开约稿，点击画师事件返回日历，重启保留计划中筛选', (tester) async {
     final old = choices;
     choices = [
