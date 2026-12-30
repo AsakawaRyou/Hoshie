@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hoshie/main.dart'
@@ -147,6 +148,164 @@ void main() {
     expect(result, DateTime(2028, 2, 29));
     expect(tester.takeException(), isNull);
   });
+  testWidgets(
+    '仅 Android 首页日历支持左右滑动，保留纵向滚动和月份边界',
+    (tester) async {
+      var selected = DateTime(2028, 1, 31);
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      Future<void> showMonth(DateTime month) async {
+        selected = month;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ListView(
+                controller: scroll,
+                children: [
+                  StatefulBuilder(
+                    builder: (context, update) => OrderCalendar(
+                      selected,
+                      const {},
+                      (day) => update(() => selected = day),
+                      (_) {},
+                      () {},
+                    ),
+                  ),
+                  const SizedBox(height: 800),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
+
+      Future<void> swipe(double dx, [double dy = 0]) async {
+        final day = DateTime(selected.year, selected.month, 15);
+        final cell = find.byKey(ValueKey('calendar-day-${dateKey(day)}'));
+        await tester.drag(cell, Offset(dx, dy));
+        await tester.pumpAndSettle();
+      }
+
+      await showMonth(selected);
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        final current = find.byKey(const ValueKey('calendar-day-2028-01-15'));
+        final preview = find.byKey(const ValueKey('calendar-day-2028-02-15'));
+        final origin = tester.getCenter(current);
+        final drag = await tester.startGesture(origin);
+        await drag.moveBy(const Offset(-24, 0));
+        await drag.moveBy(const Offset(-90, 0));
+        await tester.pump();
+        expect(tester.getCenter(current).dx, closeTo(origin.dx - 114, 1));
+        expect(preview, findsOneWidget);
+        expect(selected, DateTime(2028, 1, 31));
+        await drag.cancel();
+        await tester.pumpAndSettle();
+        expect(preview, findsNothing);
+        expect(tester.getCenter(current), origin);
+      }
+      await swipe(-30);
+      expect(selected, DateTime(2028, 1, 31));
+      await swipe(-130);
+      if (defaultTargetPlatform == TargetPlatform.windows) {
+        expect(selected, DateTime(2028, 1, 31));
+        await tester.tap(find.byIcon(Icons.chevron_right));
+        await tester.pumpAndSettle();
+        expect(selected, DateTime(2028, 2, 29));
+        return;
+      }
+      expect(selected, DateTime(2028, 2, 29));
+      await swipe(130);
+      expect(selected, DateTime(2028, 1, 29));
+      await swipe(130);
+      expect(selected, DateTime(2027, 12, 29));
+      await showMonth(DateTime(1900, 1, 15));
+      await swipe(130);
+      expect(selected, DateTime(1900, 1, 15));
+      await showMonth(DateTime(2200, 12, 15));
+      await swipe(-130);
+      expect(selected, DateTime(2200, 12, 15));
+      await swipe(5, -100);
+      expect(scroll.offset, greaterThan(0));
+      expect(selected, DateTime(2200, 12, 15));
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
+  );
+  testWidgets(
+    'Android 快速滑动可切月，动画期间忽略新滑动并防止误触旧日程',
+    (tester) async {
+      var selected = DateTime(2028, 1, 31);
+      final changes = <DateTime>[];
+      final opened = <int>[];
+      final events = calendarEvents([
+        for (final month in [1, 3])
+          {
+            'id': month,
+            'title': '稿件$month',
+            'artist': 'A',
+            'stage': '草稿',
+            'due': month == 1 ? '2028-01-31' : '2028-03-29',
+          },
+      ]);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListView(
+              children: [
+                StatefulBuilder(
+                  builder: (context, update) => OrderCalendar(
+                    selected,
+                    events,
+                    (day) => update(() {
+                      selected = day;
+                      changes.add(day);
+                    }),
+                    (row) => opened.add(row['id'] as int),
+                    () {},
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      final origin = tester.getCenter(
+        find.byKey(const ValueKey('calendar-day-2028-01-12')),
+      );
+      Future<void> flick(double distance) async {
+        final gesture = await tester.startGesture(origin);
+        await gesture.moveBy(Offset(distance, 0));
+        await gesture.up();
+      }
+
+      await flick(-120);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(
+        find.byKey(const ValueKey('calendar-day-2028-02-15')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('稿件1'));
+      expect(opened, isEmpty);
+      await flick(-120);
+      await tester.pumpAndSettle();
+      expect(changes, [DateTime(2028, 2, 29)]);
+      await flick(-120);
+      await tester.pumpAndSettle();
+      expect(changes, [DateTime(2028, 2, 29), DateTime(2028, 3, 29)]);
+      await tester.tap(find.text('稿件3'));
+      expect(opened, [3]);
+
+      await flick(120);
+      await tester.pump();
+      await flick(-120);
+      await tester.pumpAndSettle();
+      expect(changes.skip(2), [DateTime(2028, 2, 29)]);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
   testWidgets('选择日期打开对应约稿', (tester) async {
     final row = <String, Object?>{
       'id': 42,

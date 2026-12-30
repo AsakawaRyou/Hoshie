@@ -93,8 +93,12 @@ class OrderCalendar extends StatelessWidget {
     final loc = MaterialLocalizations.of(context);
     final now = DateTime.now();
     final first = DateTime(selected.year, selected.month);
-    final offset = (first.weekday - loc.firstDayOfWeekIndex) % 7;
-    final count = DateTime(selected.year, selected.month + 1, 0).day;
+    final VoidCallback? previous = selected.year == 1900 && selected.month == 1
+        ? null
+        : () => select(changeMonth(selected, -1));
+    final VoidCallback? next = selected.year == 2200 && selected.month == 12
+        ? null
+        : () => select(changeMonth(selected, 1));
     final chosen = events[dateKey(selected)] ?? const <OrderEvent>[];
     Widget mark(bool start, {bool selected = false}) => Container(
       width: 6,
@@ -109,12 +113,12 @@ class OrderCalendar extends StatelessWidget {
         shape: start ? BoxShape.rectangle : BoxShape.circle,
       ),
     );
-    Widget dateCell(int n) {
+    Widget dateCell(DateTime month, int count, int n) {
       if (n < 1 || n > count) {
         return const SizedBox.shrink();
       }
-      final day = DateTime(first.year, first.month, n);
-      final active = DateUtils.isSameDay(day, selected);
+      final day = DateTime(month.year, month.month, n);
+      final active = DateUtils.isSameDay(day, month);
       final today = DateUtils.isSameDay(now, day);
       final items = events[dateKey(day)] ?? const <OrderEvent>[];
       return Semantics(
@@ -189,9 +193,27 @@ class OrderCalendar extends StatelessWidget {
       );
     }
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-      child: Column(
+    Widget grid(DateTime month) {
+      final start = DateTime(month.year, month.month);
+      final offset = (start.weekday - loc.firstDayOfWeekIndex) % 7;
+      final count = DateUtils.getDaysInMonth(month.year, month.month);
+      return Column(
+        children: [
+          for (int week = 0; week < count + offset; week += 7)
+            Row(
+              children: [
+                for (int i = 0; i < 7; i++)
+                  Expanded(
+                    child: dateCell(month, count, week + i - offset + 1),
+                  ),
+              ],
+            ),
+        ],
+      );
+    }
+
+    Widget calendar(Widget dates, [bool Function()? transitioning]) {
+      return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
@@ -240,9 +262,7 @@ class OrderCalendar extends StatelessWidget {
             children: [
               IconButton(
                 tooltip: loc.previousMonthTooltip,
-                onPressed: selected.year == 1900 && selected.month == 1
-                    ? null
-                    : () => select(changeMonth(selected, -1)),
+                onPressed: previous,
                 icon: const Icon(Icons.chevron_left),
               ),
               Expanded(
@@ -284,9 +304,7 @@ class OrderCalendar extends StatelessWidget {
               ),
               IconButton(
                 tooltip: loc.nextMonthTooltip,
-                onPressed: selected.year == 2200 && selected.month == 12
-                    ? null
-                    : () => select(changeMonth(selected, 1)),
+                onPressed: next,
                 icon: const Icon(Icons.chevron_right),
               ),
             ],
@@ -307,13 +325,7 @@ class OrderCalendar extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          for (int week = 0; week < count + offset; week += 7)
-            Row(
-              children: [
-                for (int i = 0; i < 7; i++)
-                  Expanded(child: dateCell(week + i - offset + 1)),
-              ],
-            ),
+          dates,
           const SizedBox(height: 8),
           Material(
             color: c.surfaceContainerLow,
@@ -360,13 +372,152 @@ class OrderCalendar extends StatelessWidget {
                         ].where((s) => s != null && s != '').join(' · '),
                       ),
                       trailing: const Icon(Icons.chevron_right),
-                      onTap: () => open(e.order),
+                      onTap: () {
+                        if (transitioning?.call() != true) open(e.order);
+                      },
                     ),
                 ],
               ),
             ),
           ),
         ],
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      child: defaultTargetPlatform == TargetPlatform.android
+          ? _CalendarSwipe(
+              selected: selected,
+              previous: previous,
+              next: next,
+              calendar: calendar,
+              grid: grid,
+            )
+          : calendar(grid(selected)),
+    );
+  }
+}
+
+class _CalendarSwipe extends StatefulWidget {
+  final VoidCallback? previous, next;
+  final DateTime selected;
+  final Widget Function(Widget, bool Function()) calendar;
+  final Widget Function(DateTime) grid;
+  const _CalendarSwipe({
+    required this.selected,
+    required this.previous,
+    required this.next,
+    required this.calendar,
+    required this.grid,
+  });
+
+  @override
+  State<_CalendarSwipe> createState() => _CalendarSwipeState();
+}
+
+class _CalendarSwipeState extends State<_CalendarSwipe>
+    with SingleTickerProviderStateMixin {
+  late final slide = AnimationController(
+    vsync: this,
+    lowerBound: -1,
+    upperBound: 1,
+    value: 0,
+  );
+  double? startX;
+
+  @override
+  void didUpdateWidget(_CalendarSwipe oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selected != oldWidget.selected) {
+      startX = null;
+      slide.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    slide.dispose();
+    super.dispose();
+  }
+
+  void track(double x) {
+    final start = startX;
+    if (start == null || slide.isAnimating) return;
+    slide.value = ((x - start) / context.size!.width).clamp(
+      widget.next == null ? 0.0 : -1.0,
+      widget.previous == null ? 0.0 : 1.0,
+    );
+  }
+
+  void settle({bool cancel = false}) {
+    startX = null;
+    if (slide.isAnimating || slide.value == 0) return;
+    final change = !cancel && slide.value.abs() * context.size!.width >= 48;
+    final target = change ? slide.value.sign : 0.0;
+    slide
+        .animateTo(
+          target,
+          duration: Duration(milliseconds: change ? 220 : 160),
+          curve: Curves.easeOutCubic,
+        )
+        .then((_) {
+          if (!mounted) return;
+          slide.value = 0;
+          if (change) (target < 0 ? widget.next : widget.previous)?.call();
+        });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    late final before = widget.grid(changeMonth(widget.selected, -1));
+    late final after = widget.grid(changeMonth(widget.selected, 1));
+    final dates = AnimatedBuilder(
+      animation: slide,
+      child: widget.grid(widget.selected),
+      builder: (context, child) {
+        final dx = slide.value;
+        return IgnorePointer(
+          ignoring: dx != 0,
+          child: ClipRect(
+            child: AnimatedSize(
+              alignment: Alignment.topCenter,
+              duration: const Duration(milliseconds: 160),
+              curve: Curves.easeOut,
+              child: Stack(
+                children: [
+                  FractionalTranslation(
+                    translation: Offset(dx, 0),
+                    child: child,
+                  ),
+                  if (dx != 0)
+                    ExcludeSemantics(
+                      child: FractionalTranslation(
+                        translation: Offset(dx - dx.sign, 0),
+                        child: dx < 0 ? after : before,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      onHorizontalDragDown: (details) =>
+          startX = slide.isAnimating ? null : details.globalPosition.dx,
+      onHorizontalDragStart: (details) => track(details.globalPosition.dx),
+      onHorizontalDragUpdate: (details) => track(details.globalPosition.dx),
+      onHorizontalDragEnd: (_) => settle(),
+      onHorizontalDragCancel: () => settle(cancel: true),
+      // An accepted drag can still report an end on pointer cancellation.
+      child: Listener(
+        behavior: HitTestBehavior.opaque,
+        onPointerCancel: (_) => settle(cancel: true),
+        child: widget.calendar(dates, () => slide.isAnimating || slide.value != 0),
       ),
     );
   }
