@@ -2,7 +2,7 @@ part of 'main.dart';
 
 enum _ItemKind { order, character, artist }
 
-enum _ItemAction { edit, delete }
+enum _ItemAction { related, edit, delete }
 
 Future<bool> _confirmRemoval(
   BuildContext context,
@@ -39,14 +39,12 @@ Future<void> _deleteOrder(Database db, Directory folder, RowData item) async {
   }
 }
 
-Widget _itemMenu(
-  BuildContext context,
-  Database db,
-  Directory folder,
-  _ItemKind kind,
-  RowData item, {
+Widget _rowMenu(
+  BuildContext context, {
+  Key? key,
+  VoidCallback? related,
   required VoidCallback edit,
-  required Future<void> Function() refresh,
+  required VoidCallback remove,
   required Widget child,
 }) {
   Future<void> show(Offset global) async {
@@ -58,35 +56,63 @@ Widget _itemMenu(
       seed,
       false,
     ).error;
+    PopupMenuItem<_ItemAction> entry(
+      _ItemAction value,
+      IconData icon,
+      String label, [
+      Color? color,
+    ]) => PopupMenuItem(
+      value: value,
+      child: Row(
+        children: [
+          Icon(icon, size: 19, color: color),
+          const SizedBox(width: 12),
+          Text(tr(label), style: TextStyle(color: color)),
+        ],
+      ),
+    );
     final action = await showMenu<_ItemAction>(
       context: context,
       position: RelativeRect.fromSize(point & Size.zero, overlay.size),
       shape: RoundedRectangleBorder(borderRadius: appCorners(16)),
       items: [
-        PopupMenuItem(
-          value: _ItemAction.edit,
-          child: Row(
-            children: [
-              const Icon(Icons.edit_outlined, size: 19),
-              const SizedBox(width: 12),
-              Text(tr('编辑')),
-            ],
-          ),
-        ),
-        PopupMenuItem(
-          value: _ItemAction.delete,
-          child: Row(
-            children: [
-              Icon(Icons.delete_outline, size: 19, color: red),
-              const SizedBox(width: 12),
-              Text(tr('删除'), style: TextStyle(color: red)),
-            ],
-          ),
-        ),
+        if (related != null)
+          entry(_ItemAction.related, Icons.link, '查看关联'),
+        entry(_ItemAction.edit, Icons.edit_outlined, '编辑'),
+        entry(_ItemAction.delete, Icons.delete_outline, '删除', red),
       ],
     );
     if (!context.mounted || action == null) return;
-    if (action == _ItemAction.edit) return edit();
+    switch (action) {
+      case _ItemAction.related:
+        related?.call();
+      case _ItemAction.edit:
+        edit();
+      case _ItemAction.delete:
+        remove();
+    }
+  }
+
+  return GestureDetector(
+    key: key,
+    behavior: HitTestBehavior.opaque,
+    onSecondaryTapUp: _windows ? (d) => show(d.globalPosition) : null,
+    onLongPressStart: _windows ? null : (d) => show(d.globalPosition),
+    child: child,
+  );
+}
+
+Widget _itemMenu(
+  BuildContext context,
+  Database db,
+  Directory folder,
+  _ItemKind kind,
+  RowData item, {
+  required VoidCallback edit,
+  required Future<void> Function() refresh,
+  required Widget child,
+}) {
+  Future<void> remove() async {
     if (!await _confirmRemoval(context, kind, item) || !context.mounted) return;
     try {
       if (kind == _ItemKind.order) {
@@ -110,10 +136,5 @@ Widget _itemMenu(
     }
   }
 
-  return GestureDetector(
-    behavior: HitTestBehavior.opaque,
-    onSecondaryTapUp: _windows ? (d) => show(d.globalPosition) : null,
-    onLongPressStart: _windows ? null : (d) => show(d.globalPosition),
-    child: child,
-  );
+  return _rowMenu(context, edit: edit, remove: remove, child: child);
 }

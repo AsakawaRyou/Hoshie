@@ -245,53 +245,75 @@ class _TimelineEntry extends StatelessWidget {
   }
 }
 
-class TagOrders extends StatelessWidget {
+class _LinkedOrders extends StatefulWidget {
   final Database db;
   final Directory folder;
-  final RowData tag;
-  const TagOrders(this.db, this.folder, this.tag, {super.key});
+  final RowData option;
+  const _LinkedOrders(this.db, this.folder, this.option);
+
+  @override
+  State<_LinkedOrders> createState() => _LinkedOrdersState();
+}
+
+class _LinkedOrdersState extends State<_LinkedOrders>
+    with CloudSyncSurface<_LinkedOrders> {
+  @override
+  bool get allowsCloudPull => false;
+  @override
+  bool get allowsCloudUpload => true;
+
+  late Future<List<RowData>> orders = readOrders(widget.db);
+  bool opening = false;
+
+  Future<void> open(RowData order) async {
+    if (opening) return;
+    opening = true;
+    try {
+      final people = await alphabetical(await widget.db.query('characters'));
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      final route = MaterialPageRoute<void>(
+        builder: (_) => Details(widget.db, widget.folder, people, order),
+      );
+      await Navigator.push<void>(context, route);
+      if (!mounted) return;
+      final updated = readOrders(widget.db);
+      setState(() => orders = updated);
+      final rows = await updated;
+      try {
+        await syncEvents(await fullCalendar(widget.db, rows), rows);
+      } catch (_) {
+        if (mounted) message(context, tr('提醒设置失败'));
+      }
+    } catch (_) {
+      if (mounted) message(context, tr('读取失败'));
+    } finally {
+      opening = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(tag['name'] as String)),
+    appBar: AppBar(title: Text(choiceName(widget.option))),
     body: FutureBuilder<List<RowData>>(
-      future: readOrders(db),
+      future: orders,
       builder: (_, s) {
-        if (s.hasError) {
-          return Center(child: Text(tr('读取失败')));
-        }
-        if (!s.hasData) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        return ListView(
-          children: [
-            for (final row in s.data!.where(
-              (r) => orderTagIds(r).contains(tag['id']),
-            ))
-              OrderListRow(
-                row,
-                sortOrdered: false,
-                onTap: () async {
-                  try {
-                    final people = await alphabetical(
-                      await db.query('characters'),
-                    );
-                    if (context.mounted &&
-                        ModalRoute.of(context)?.isCurrent == true) {
-                      await Navigator.pushReplacement<void, Object?>(
-                        context,
-                        MaterialPageRoute<void>(
-                          builder: (_) => Details(db, folder, people, row),
-                        ),
-                      );
-                    }
-                  } catch (_) {
-                    if (context.mounted) {
-                      message(context, tr('读取失败'));
-                    }
-                  }
-                },
-              ),
-          ],
+        if (s.hasError) return Center(child: Text(tr('读取失败')));
+        if (!s.hasData) return const Center(child: CircularProgressIndicator());
+        final option = widget.option;
+        final rows = s.data!.where((row) {
+          if (option['category'] == 'platform') {
+            return row['platform'] == option['name'];
+          }
+          return orderTagIds(row).contains(option['id']);
+        }).toList();
+        if (rows.isEmpty) return Center(child: Text(tr('暂无关联稿件')));
+        return ListView.builder(
+          itemCount: rows.length,
+          itemBuilder: (_, i) => OrderListRow(
+            rows[i],
+            sortOrdered: false,
+            onTap: () => open(rows[i]),
+          ),
         );
       },
     ),

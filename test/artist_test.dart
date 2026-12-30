@@ -82,6 +82,12 @@ class _MemoryArtists extends Fake implements Database, Transaction {
 
 // Stop at the pairing check so tests never contact a real cloud service.
 class _SyncDb extends Fake implements Database, Transaction {
+  final character = <String, Object?>{
+    'id': 1,
+    'name': 'Yuki',
+    'avatar': '',
+    'tint': 0xff123456,
+  };
   final artist = <String, Object?>{
     'id': 1,
     'name': 'Mika',
@@ -130,6 +136,7 @@ class _SyncDb extends Fake implements Database, Transaction {
       case #query:
         return Future<List<RowData>>.value([
           if (args.first == 'artists') artist,
+          if (args.first == 'characters') character,
         ]);
       case #update:
         if (args.first == 'artists') artist.addAll(args[1] as RowData);
@@ -172,20 +179,30 @@ void main() {
     expect(cloudRunner.activeSurface, isNull);
   }
 
-  testWidgets('角色档案中删除关联约稿后直接同步，保留未保存的角色名称', (tester) async {
+  testWidgets('仅角色详情展示统计和关联约稿，删除关联约稿后刷新并同步', (tester) async {
     final db = _SyncDb();
-    final page = CharacterPage(db, Directory('.'), {
-      'id': 1,
-      'name': 'Yuki',
-      'avatar': '',
-      'tint': 0xff123456,
-    });
+    final page = CharacterPage.overview(db, Directory('.'), db.character);
     db.linked = true;
     await tester.binding.setSurfaceSize(const Size(480, 1500));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await openWithSync(tester, db, page);
+    expect(find.text('全部约稿'), findsOneWidget);
+    expect(find.text('关联约稿'), findsOneWidget);
+    await tester.tap(find.byTooltip('编辑角色'));
+    await tester.pumpAndSettle();
+    expect(find.text('全部约稿'), findsNothing);
+    expect(find.text('关联约稿'), findsNothing);
+    expect(find.text('关联测试'), findsNothing);
+    expect(find.text('角色主题色'), findsOneWidget);
+    expect(find.text('删除角色'), findsOneWidget);
     await tester.enterText(find.byType(TextFormField).first, 'Yuki draft');
     await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('不保存离开'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, 'Yuki'), findsOneWidget);
+    expect(db.syncChecks, 0);
     expect(find.text('Mika · Skeb · 草稿'), findsOneWidget);
     await tester.tap(find.text('关联测试'));
     await tester.pumpAndSettle();
@@ -194,7 +211,8 @@ void main() {
     await tester.tap(find.widgetWithText(TextButton, '删除'));
     await tester.pumpAndSettle();
     expect(find.byType(CharacterPage), findsOneWidget);
-    expect(find.text('Yuki draft'), findsOneWidget);
+    expect(find.widgetWithText(AppBar, 'Yuki'), findsOneWidget);
+    expect(find.text('关联约稿'), findsNothing);
     expect(find.text('关联测试'), findsNothing);
     expect(db.syncChecks, 1);
     await tester.pumpWidget(const SizedBox());
@@ -267,7 +285,7 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
     expect(find.byType(ArtistEditor), findsNothing);
   });
-  testWidgets('角色没有约稿时不显示分区标题', (tester) async {
+  testWidgets('编辑角色不展示约稿统计和关联列表', (tester) async {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpWidget(
       MaterialApp(
@@ -281,6 +299,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('关联约稿'), findsNothing);
+    expect(find.text('全部约稿'), findsNothing);
     expect(find.text('删除角色'), findsOneWidget);
     expect(cloudRunner.uploadSurface, isNotNull);
     expect(cloudRunner.activeSurface, isNull);

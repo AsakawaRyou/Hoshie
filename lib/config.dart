@@ -634,10 +634,36 @@ Map<String, String> get unitNames => {
   for (final e in units.entries) e.key: '${e.key}  ${unitLabel(e.key)}',
 };
 
+Future<bool> _confirmOptionRemoval(BuildContext context, RowData row) => confirm(
+  context,
+  tr('删除“{}”？', choiceName(row)),
+  tr(
+    row['category'] == 'tag' ? '此标签会从所有约稿中移除，约稿将保留。' : '已关联约稿的选项需要先解除关联。',
+  ),
+);
+
+Future<void> _deleteOption(Transaction t, RowData row) async {
+  final group = row['category'] as String;
+  if (group == 'stage' && options(group).length == 1) {
+    throw tr('至少保留一个阶段');
+  }
+  if (group != 'tag' &&
+      (await t.query(
+        'orders',
+        where: group == 'stage' ? 'stage=?' : 'platform=?',
+        whereArgs: [row['name']],
+        limit: 1,
+      )).isNotEmpty) {
+    throw tr('请先修改使用该选项的约稿');
+  }
+  await t.delete('options', where: 'id=?', whereArgs: [row['id']]);
+}
+
 class Catalog extends StatefulWidget {
   final Database db;
+  final Directory folder;
   final String group;
-  const Catalog(this.db, this.group, {super.key});
+  const Catalog(this.db, this.folder, this.group, {super.key});
   @override
   State<Catalog> createState() => _CatalogState();
 }
@@ -647,6 +673,31 @@ class _CatalogState extends State<Catalog> with CloudSyncSurface<Catalog> {
   bool get allowsCloudPull => false;
   @override
   bool get allowsCloudUpload => !saving;
+
+  Future<void> related(RowData row) async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => _LinkedOrders(widget.db, widget.folder, row),
+      ),
+    );
+    // An order editor can create new tags.
+    if (mounted) setState(() {});
+  }
+
+  Future<void> remove(RowData row) async {
+    if (saving || !await _confirmOptionRemoval(context, row) || !mounted) return;
+    setState(() => saving = true);
+    try {
+      await widget.db.transaction((t) => _deleteOption(t, row));
+      choices = choices.where((o) => o['id'] != row['id']).toList();
+      cloudRunner.requestUpload();
+    } catch (e) {
+      if (mounted) message(context, e is String ? e : tr('保存失败'));
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
 
   Future<void> edit([RowData? row]) async {
     await Navigator.push(
@@ -741,8 +792,8 @@ class _CatalogState extends State<Catalog> with CloudSyncSurface<Catalog> {
                 itemCount: rows.length,
                 itemBuilder: (_, i) {
                   final o = rows[i];
-                  return ListTile(
-                    key: ValueKey(o['id']),
+                  final key = ValueKey(o['id']);
+                  final tile = ListTile(
                     leading: widget.group == 'tag' || o['tint'] == null
                         ? null
                         : CircleAvatar(
@@ -768,6 +819,17 @@ class _CatalogState extends State<Catalog> with CloudSyncSurface<Catalog> {
                         child: Icon(Icons.drag_handle),
                       ),
                     ),
+                  );
+                  if (saving || widget.group == 'stage') {
+                    return KeyedSubtree(key: key, child: tile);
+                  }
+                  return _rowMenu(
+                    context,
+                    key: key,
+                    related: () => related(o),
+                    edit: () => edit(o),
+                    remove: () => remove(o),
+                    child: tile,
                   );
                 },
               ),
@@ -796,14 +858,7 @@ class _OptionEditorState extends State<OptionEditor> {
     if (busy || (!remove && !form.currentState!.validate())) {
       return;
     }
-    if (remove &&
-        !await confirm(
-          context,
-          tr('删除“{}”？', choiceName(widget.row!)),
-          tr(
-            widget.group == 'tag' ? '此标签会从所有约稿中移除，约稿将保留。' : '已关联约稿的选项需要先解除关联。',
-          ),
-        )) {
+    if (remove && !await _confirmOptionRemoval(context, widget.row!)) {
       return;
     }
     if (!mounted) {
@@ -831,21 +886,8 @@ class _OptionEditorState extends State<OptionEditor> {
           newId = await t.insert('options', fields);
           return;
         }
-        final args = [old['name']];
         if (remove) {
-          if (stage && options(g).length == 1) {
-            throw tr('至少保留一个阶段');
-          }
-          if (g != 'tag' &&
-              (await t.query(
-                'orders',
-                where: '$g=?',
-                whereArgs: args,
-                limit: 1,
-              )).isNotEmpty) {
-            throw tr('请先修改使用该选项的约稿');
-          }
-          await t.delete('options', where: 'id=?', whereArgs: [old['id']]);
+          await _deleteOption(t, old);
         } else {
           await t.update(
             'options',
@@ -858,7 +900,7 @@ class _OptionEditorState extends State<OptionEditor> {
               'orders',
               {g: stored},
               where: '$g=?',
-              whereArgs: args,
+              whereArgs: [old['name']],
             );
           }
         }

@@ -130,12 +130,16 @@ class _MenuDb extends _Db {
   final deleted = <String>[];
   int syncChecks = 0;
   int artistReads = 0;
+  String characterName = '角色甲';
+  int characterFailures = 0;
+  int characterLookups = 0;
 
   @override
   dynamic noSuchMethod(Invocation call) {
     final args = call.positionalArguments;
     if (call.memberName == #execute) return Future<void>.value();
     if (call.memberName == #update && args.first == 'characters') {
+      characterName = (args[1] as RowData)['name'] as String;
       return Future<int>.value(1);
     }
     if (call.memberName == #delete) {
@@ -152,9 +156,16 @@ class _MenuDb extends _Db {
         ]);
       }
       if (sql == 'characters') {
+        if (call.namedArguments[#where] == 'id=?') {
+          characterLookups++;
+          if (characterFailures > 0) {
+            characterFailures--;
+            return Future<List<RowData>>.error(StateError('Read failed'));
+          }
+        }
         return Future<List<RowData>>.value([
           if (!deleted.contains('characters'))
-            {'id': 4, 'name': '角色甲', 'avatar': '', 'tint': 0xff445566},
+            {'id': 4, 'name': characterName, 'avatar': '', 'tint': 0xff445566},
         ]);
       }
       if (sql.contains('FROM artists a')) {
@@ -232,6 +243,79 @@ void main() {
     }
   });
 
+  for (final failures in [1, 3]) {
+    testWidgets('角色保存后读取失败 $failures 次，刷新成功前不能编辑旧资料', (tester) async {
+      final db = _MenuDb(false);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CharacterPage.overview(db, Directory('.'), {'id': 4}),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final edit = find.widgetWithIcon(IconButton, Icons.edit_outlined);
+      await tester.tap(edit);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField).first, '角色乙');
+      db.characterFailures = failures;
+      await tester.tap(find.text('保存'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.widget<IconButton>(edit).onPressed, isNull);
+      expect(find.text('角色甲'), findsNothing);
+      await tester.pumpAndSettle();
+      expect(db.characterLookups, failures == 1 ? 3 : 4);
+      if (failures == 3) {
+        expect(find.text('读取失败'), findsOneWidget);
+        expect(tester.widget<IconButton>(edit).onPressed, isNull);
+        await tester.tap(find.text('重试'));
+        await tester.pumpAndSettle();
+      }
+      expect(find.widgetWithText(AppBar, '角色乙'), findsOneWidget);
+      await tester.tap(edit);
+      await tester.pumpAndSettle();
+      expect(find.text('角色乙'), findsOneWidget);
+    });
+  }
+
+  testWidgets('角色详情只读，编辑后刷新名称，删除后返回列表', (tester) async {
+    final db = await openWithSync(tester);
+    await tester.tap(find.byIcon(Icons.people_outline));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('角色甲'));
+    await tester.pumpAndSettle();
+    expect(find.text('全部约稿'), findsOneWidget);
+    expect(find.byType(TextFormField), findsNothing);
+    expect(find.text('删除角色'), findsNothing);
+    expect(find.text('保存'), findsNothing);
+    expect(db.syncChecks, 0);
+
+    Future<void> edit() async {
+      await tester.tap(find.byTooltip('编辑角色'));
+      await tester.pumpAndSettle();
+    }
+
+    await edit();
+    await tester.enterText(find.byType(TextFormField).first, '角色乙');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, '角色乙'), findsOneWidget);
+    expect(find.byType(TextFormField), findsNothing);
+    expect(db.syncChecks, 1);
+    await edit();
+    // The offline sync notice may cover the bottom of a short screen.
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('删除角色'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除角色'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, '删除'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CharacterPage), findsNothing);
+    expect(find.text('角色乙'), findsNothing);
+    expect(db.deleted, contains('characters'));
+  });
+
   testWidgets('角色快捷编辑取消后不请求同步，保存后立即请求同步', (tester) async {
     final db = await openWithSync(tester);
     await tester.tap(find.byIcon(Icons.people_outline));
@@ -295,6 +379,14 @@ void main() {
           ]) {
             await tester.tap(find.byIcon(icon));
             await tester.pumpAndSettle();
+            if (table == 'characters') {
+              await tester.tap(find.text(label));
+              await tester.pumpAndSettle();
+              expect(find.byTooltip('编辑角色'), findsOneWidget);
+              expect(find.byType(TextFormField), findsNothing);
+              await tester.pageBack();
+              await tester.pumpAndSettle();
+            }
             Future<void> menu() async {
               if (windows) {
                 await tester.tap(
@@ -314,6 +406,9 @@ void main() {
             await tester.tap(find.text('编辑'));
             await tester.pumpAndSettle();
             expect(find.byType(editor), findsOneWidget);
+            if (table == 'characters') {
+              expect(find.text('角色名称'), findsOneWidget);
+            }
             await tester.pageBack();
             await tester.pumpAndSettle();
             await menu();

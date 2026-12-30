@@ -1002,7 +1002,7 @@ class _DetailsState extends State<Details> with CloudSyncSurface<Details> {
       return;
     }
     if (rows.isEmpty) {
-      Navigator.pop(context);
+      if (ModalRoute.of(context)?.isCurrent == true) Navigator.pop(context);
       return;
     }
     final current = await alphabetical(await db.query('characters'));
@@ -1176,7 +1176,7 @@ class _DetailsState extends State<Details> with CloudSyncSurface<Details> {
               for (final tag in orderTags(item))
                 InkWell(
                   borderRadius: _windows ? BorderRadius.circular(12) : null,
-                  onTap: () => visit(TagOrders(db, folder, tag)),
+                  onTap: () => visit(_LinkedOrders(db, folder, tag)),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     child: OrderTagChip(tag),
@@ -1230,7 +1230,7 @@ class _DetailsState extends State<Details> with CloudSyncSurface<Details> {
                   LinkedCharacter(
                     folder,
                     c,
-                    () => visit(CharacterPage(db, folder, c)),
+                    () => visit(CharacterPage.overview(db, folder, c)),
                   ),
               ],
             ),

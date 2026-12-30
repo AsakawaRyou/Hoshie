@@ -520,7 +520,7 @@ class _OrderSettingsPageState extends State<OrderSettingsPage>
           ListTile(
             title: Text(tr(e.value)),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => showPage(Catalog(widget.db, e.key)),
+            onTap: () => showPage(Catalog(widget.db, widget.folder, e.key)),
           ),
       ],
     ),

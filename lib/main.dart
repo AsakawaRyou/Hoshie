@@ -1586,14 +1586,15 @@ class _HomeState extends State<Home>
     String count(RowData c) => orderCount(
       orders.where((o) => characterIds(o).contains(c['id'])).length,
     );
-    void show(RowData c) => open(CharacterPage(widget.db, widget.folder, c));
+    void show(RowData c) =>
+        open(CharacterPage.overview(widget.db, widget.folder, c));
     Widget menu(RowData c, Widget child) => _itemMenu(
       context,
       widget.db,
       widget.folder,
       _ItemKind.character,
       c,
-      edit: () => show(c),
+      edit: () => open(CharacterPage(widget.db, widget.folder, c)),
       refresh: reload,
       child: child,
     );
