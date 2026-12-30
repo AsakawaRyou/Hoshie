@@ -48,7 +48,9 @@ Built with Flutter, Hoshie helps you manage the artwork you commission. **Availa
 
 ## Notes
 
-- App data is stored locally. To sync data across devices, set up WebDAV or S3 cloud sync. The app uses the GitHub API to check for updates and the Frankfurter API to fetch exchange rates.
+- App data is stored locally. To sync data across devices, set up WebDAV or S3 cloud sync.
+
+- The app uses the GitHub API to check for updates and the Frankfurter API to fetch exchange rates.
 
 - If cloud sync is enabled, **do not** edit or add data on multiple devices at the same time, or **data conflicts may occur**!
 

@@ -46,50 +46,18 @@ Future<AvatarDraft?> selectAvatar(
   if (file == null || !context.mounted) {
     return null;
   }
-  final size = await file.length();
+  // Check the signature without retaining a second copy of a large original.
+  final header = await file.openRead(0, 8).expand((chunk) => chunk).toList();
   if (!context.mounted) {
     return null;
   }
-  if (size > 10 * imageMB) {
-    message(context, tr('图片不能超过 10 MB'));
-    return null;
-  }
-  final bytes = await file.readAsBytes();
-  if (!context.mounted) {
-    return null;
-  }
-  if (!avatarFormat(file.name, bytes)) {
+  if (!avatarFormat(file.name, header)) {
     message(context, tr('仅支持 JPG、JPEG 和 PNG 图片'));
-    return null;
-  }
-  if (size > 3 * imageMB) {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text(tr('图片较大')),
-        content: Text(tr('图片超过 3 MB，今后的备份文件可能较大。继续使用吗？')),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c, false),
-            child: Text(tr('取消')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(c, true),
-            child: Text(tr('继续使用')),
-          ),
-        ],
-      ),
-    );
-    if (ok != true) {
-      return null;
-    }
-  }
-  if (!context.mounted) {
     return null;
   }
   return Navigator.push<AvatarDraft>(
     context,
-    MaterialPageRoute<AvatarDraft>(builder: (_) => _CropPage(bytes)),
+    MaterialPageRoute<AvatarDraft>(builder: (_) => _CropPage(file.path)),
   );
 }
 
@@ -139,6 +107,32 @@ class AvatarDraft {
   final Uint8List bytes;
   final int id = DateTime.now().microsecondsSinceEpoch;
   AvatarDraft(this.bytes);
+  Future<bool> confirmSize(BuildContext context) async {
+    if (bytes.lengthInBytes > 10 * imageMB) {
+      message(context, tr('图片不能超过 10 MB'));
+      return false;
+    }
+    if (bytes.lengthInBytes <= 3 * imageMB) return true;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(tr('图片较大')),
+        content: Text(tr('图片超过 3 MB，今后的备份文件及云备份（如启用）可能较大。继续使用吗？')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: Text(tr('取消')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: Text(tr('继续使用')),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
   Future<void> saveTo(String path) async {
     await File(path).writeAsBytes(bytes);
   }
@@ -154,8 +148,8 @@ Rect avatarSquare(Size source, Offset center, double zoom) {
   );
 }
 
-Future<ui.Image> _decodeAvatar(Uint8List bytes) async {
-  final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+Future<ui.Image> _decodeAvatar(String path) async {
+  final buffer = await ui.ImmutableBuffer.fromFilePath(path);
   try {
     final info = await ui.ImageDescriptor.encoded(buffer);
     try {
@@ -179,8 +173,8 @@ Future<ui.Image> _decodeAvatar(Uint8List bytes) async {
 }
 
 class _CropPage extends StatefulWidget {
-  final Uint8List bytes;
-  const _CropPage(this.bytes);
+  final String path;
+  const _CropPage(this.path);
   @override
   State<_CropPage> createState() => _CropPageState();
 }
@@ -200,7 +194,7 @@ class _CropPageState extends State<_CropPage> {
 
   Future<void> load() async {
     try {
-      final decoded = await _decodeAvatar(widget.bytes);
+      final decoded = await _decodeAvatar(widget.path);
       if (!mounted) {
         decoded.dispose();
         return;
@@ -237,6 +231,7 @@ class _CropPageState extends State<_CropPage> {
         Paint()..filterQuality = FilterQuality.high,
       );
       final picture = recorder.endRecording();
+      final AvatarDraft draft;
       try {
         final cropped = await picture.toImage(pixels, pixels);
         try {
@@ -244,25 +239,24 @@ class _CropPageState extends State<_CropPage> {
           if (png == null) {
             throw StateError('PNG encoding failed');
           }
-          if (mounted && ModalRoute.of(context)?.isCurrent == true) {
-            Navigator.pop(
-              context,
-              AvatarDraft(
-                png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes),
-              ),
-            );
-          }
+          draft = AvatarDraft(
+            png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes),
+          );
         } finally {
           cropped.dispose();
         }
       } finally {
         picture.dispose();
       }
-    } catch (_) {
-      if (mounted) {
-        setState(() => saving = false);
-        message(context, tr('保存失败'));
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      final accepted = await draft.confirmSize(context);
+      if (mounted && accepted && ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.pop(context, draft);
       }
+    } catch (_) {
+      if (mounted) message(context, tr('保存失败'));
+    } finally {
+      if (mounted) setState(() => saving = false);
     }
   }
 

@@ -200,7 +200,7 @@ const translations = <String, List<String>>{
   "图片不能超过 10 MB": [
     "图片不能超过 10 MB",
     "圖片不能超過 10 MB",
-    "Images must be 10 MB or smaller",
+    "The image must be 10 MB or smaller",
     "画像は10 MB以下にしてください",
   ],
   "仅支持 JPG、JPEG 和 PNG 图片": [
@@ -209,11 +209,11 @@ const translations = <String, List<String>>{
     "Only JPG, JPEG and PNG are supported",
     "JPG、JPEG、PNG のみ対応しています",
   ],
-  "图片超过 3 MB，今后的备份文件可能较大。继续使用吗？": [
-    "图片超过 3 MB，今后的备份文件可能较大。继续使用吗？",
-    "圖片超過 3 MB，日後備份檔案可能較大。繼續使用嗎？",
-    "This image is over 3 MB and may increase future backup sizes. Use it anyway?",
-    "画像が3 MBを超えるため、今後のバックアップが大きくなる可能性があります。使用しますか？",
+  "图片超过 3 MB，今后的备份文件及云备份（如启用）可能较大。继续使用吗？": [
+    "图片超过 3 MB，今后的备份文件及云备份（如启用）可能较大。继续使用吗？",
+    "圖片超過 3 MB，日後的備份檔案及雲端備份（如已啟用）可能較大。繼續使用嗎？",
+    "This image is over 3 MB and may increase the size of future backup files and cloud backups (if enabled). Use it anyway?",
+    "画像が3 MBを超えるため、今後のバックアップファイルやクラウドバックアップ（有効な場合）のサイズが大きくなる可能性があります。この画像を使用しますか？",
   ],
   "继续使用": ["继续使用", "繼續使用", "Use image", "使用する"],
   "图片较大": ["图片较大", "圖片較大", "Large image", "大きな画像"],
