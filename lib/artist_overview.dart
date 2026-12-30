@@ -1,16 +1,21 @@
 part of 'main.dart';
 
 class ArtistContactInfo extends StatelessWidget {
-  final String url, contact;
+  final String url, alias, contact;
   const ArtistContactInfo({
     super.key,
     required this.url,
+    this.alias = '',
     required this.contact,
   });
   @override
   Widget build(BuildContext context) {
-    final link = url.trim(), info = contact.trim();
-    if (link.isEmpty && info.isEmpty) {
+    final link = url.trim();
+    final details = [
+      if (alias.trim().isNotEmpty) (tr('画师别名'), alias.trim()),
+      if (contact.trim().isNotEmpty) (tr('联系方式'), contact.trim()),
+    ];
+    if (link.isEmpty && details.isEmpty) {
       return const SizedBox.shrink();
     }
     final theme = Theme.of(context);
@@ -35,25 +40,26 @@ class ArtistContactInfo extends StatelessWidget {
               trailing: const Icon(Icons.open_in_new, size: 18),
               onTap: () => openLink(context, link),
             ),
-          if (link.isNotEmpty && info.isNotEmpty)
-            const Divider(height: 1, indent: 16, endIndent: 16),
-          if (info.isNotEmpty)
+          for (final (index, (label, value)) in details.indexed) ...[
+            if (link.isNotEmpty || index > 0)
+              const Divider(height: 1, indent: 16, endIndent: 16),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    tr('联系方式'),
+                    label,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
                   const SizedBox(height: 4),
-                  SelectableText(info, style: theme.textTheme.bodyMedium),
+                  SelectableText(value, style: theme.textTheme.bodyMedium),
                 ],
               ),
             ),
+          ],
         ],
       ),
     );
@@ -209,6 +215,7 @@ class _ArtistOverviewState extends State<ArtistOverview>
     final now = DateTime.now();
     final theme = Theme.of(context);
     final url = artist['url'] as String;
+    final alias = artist['alias'] as String? ?? '';
     final contact = artist['contact'] as String? ?? '';
     final notes = [
       if (rows.any((o) => o['orderedOn'] == '')) tr('未填写下单日期的稿件仅计入全部约稿。'),
@@ -242,10 +249,10 @@ class _ArtistOverviewState extends State<ArtistOverview>
             ],
           ),
         ),
-        if (url.trim().isNotEmpty || contact.trim().isNotEmpty)
+        if ([url, alias, contact].any((v) => v.trim().isNotEmpty))
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
-            child: ArtistContactInfo(url: url, contact: contact),
+            child: ArtistContactInfo(url: url, alias: alias, contact: contact),
           ),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),

@@ -427,6 +427,8 @@ const translations = <String, List<String>>{
   ],
   "选择年份": ["选择年份", "選擇年份", "Select year", "年を選択"],
   "选择年月": ["选择年月", "選擇年月", "Select year and month", "年月を選択"],
+  "画师别名": ["画师别名", "繪師別名", "Artist alias", "絵師の別名"],
+  "画师别名（选填）": ["画师别名（选填）", "繪師別名（選填）", "Artist alias (optional)", "絵師の別名（任意）"],
   "联系方式": ["联系方式", "聯絡方式", "Contact details", "連絡先"],
   "联系方式（选填）": ["联系方式（选填）", "聯絡方式（選填）", "Contact details (optional)", "連絡先（任意）"],
   "未填写下单日期的稿件仅计入全部约稿。": [

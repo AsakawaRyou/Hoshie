@@ -50,7 +50,7 @@ int exchangeHours = 6;
 Future<Database> openStore({String? testPath}) async {
   return openDatabase(
     testPath ?? '${await getDatabasesPath()}/hoshie.db',
-    version: 16,
+    version: 17,
     onUpgrade: (db, old, next) async {
       if (old < 2) {
         await extend(db);
@@ -114,6 +114,11 @@ Future<Database> openStore({String? testPath}) async {
       if (old < 16) {
         await installLocalStore(db);
       }
+      if (old < 17) {
+        await db.execute(addArtistAlias);
+        // Publish the new field once, including artists with an empty alias.
+        await db.execute(_touch('artists', 'localId IS NOT NULL'));
+      }
     },
     onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
     onCreate: (db, version) async {
@@ -136,6 +141,7 @@ Future<Database> openStore({String? testPath}) async {
       await createFinance(db);
       await addOrderPreferences(db);
       await db.execute(addArtistContact);
+      await db.execute(addArtistAlias);
       await db.execute(createOrderTags);
       await addJournal(db);
       await addEvents(db);
@@ -509,6 +515,8 @@ const createProfile =
 String nickname = '';
 String personalImage = '';
 
+const addArtistAlias =
+    "ALTER TABLE artists ADD COLUMN alias TEXT NOT NULL DEFAULT ''";
 const addArtistContact =
     "ALTER TABLE artists ADD COLUMN contact TEXT NOT NULL DEFAULT ''";
 const createArtists =

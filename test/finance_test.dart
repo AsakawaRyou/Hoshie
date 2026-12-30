@@ -187,7 +187,7 @@ void main() {
         .map((w) => w.controller?.text);
     expect(fields, containsAll(['750.00', '15.00']));
   });
-  testWidgets('New order and new payment have blank amounts', (tester) async {
+  testWidgets('新建约稿默认全额付款，切换分次付款后金额仍为空', (tester) async {
     choices = [
       {'category': 'stage', 'name': '草稿', 'kind': '进行中', 'id': 3},
     ];
@@ -195,6 +195,14 @@ void main() {
       MaterialApp(home: Editor(_FakeDb(), Directory('.'), [], null)),
     );
     await tester.pumpAndSettle();
+    final full = find.widgetWithText(ChoiceChip, '全额付款');
+    final split = find.widgetWithText(ChoiceChip, '分次付款');
+    expect(tester.widget<ChoiceChip>(full).selected, isTrue);
+    await tester.ensureVisible(split);
+    await tester.pumpAndSettle();
+    await tester.tap(split);
+    await tester.pumpAndSettle();
+    expect(tester.widget<ChoiceChip>(split).selected, isTrue);
     final fields = tester
         .widgetList<TextField>(find.byType(TextField))
         .where((f) => f.keyboardType.index == TextInputType.number.index);

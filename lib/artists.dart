@@ -76,11 +76,16 @@ class ArtistsPage extends StatefulWidget {
   State<ArtistsPage> createState() => _ArtistsPageState();
 }
 
+bool _matchesArtist(RowData row, String query) =>
+    "${row['name']} ${row['url']} ${row['contact'] ?? ''} ${row['alias'] ?? ''}"
+        .toLowerCase()
+        .contains(query);
+
 const artistSummarySql = '''
-SELECT a.id,a.name,a.url,a.contact,o.base AS base,COUNT(o.id) AS ordersCount,
+SELECT a.id,a.name,a.url,a.alias,a.contact,o.base AS base,COUNT(o.id) AS ordersCount,
        COALESCE(SUM(o.actual),0) AS spent
 FROM artists a LEFT JOIN orders o ON o.artist=a.name
-GROUP BY a.id,a.name,a.url,a.contact,o.base
+GROUP BY a.id,a.name,a.url,a.alias,a.contact,o.base
 ORDER BY a.id,o.base
 ''';
 
@@ -95,6 +100,7 @@ List<RowData> artistSummaries(List<RowData> groups) {
         'id': id,
         'name': group['name'],
         'url': group['url'],
+        'alias': group['alias'] ?? '',
         'contact': group['contact'] ?? '',
         'count': 0,
       },
@@ -279,13 +285,7 @@ class _ArtistsPageState extends State<ArtistsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final list = rows
-        .where(
-          (r) => '${r['name']} ${r['url']} ${r['contact'] ?? ''}'
-              .toLowerCase()
-              .contains(query),
-        )
-        .toList();
+    final list = rows.where((r) => _matchesArtist(r, query)).toList();
     return Scaffold(
       appBar: widget.onLayout == null ? AppBar(title: Text(tr('画师管理'))) : null,
       floatingActionButton: widget.onLayout != null
@@ -383,6 +383,7 @@ class ArtistEditor extends StatefulWidget {
 class _ArtistEditorState extends State<ArtistEditor> {
   late String name = widget.item?['name'] as String? ?? '';
   late String link = widget.item?['url'] as String? ?? '';
+  late String alias = widget.item?['alias'] as String? ?? '';
   late String contact = widget.item?['contact'] as String? ?? '';
   bool busy = false;
   Future<void> save({bool remove = false}) async {
@@ -411,6 +412,7 @@ class _ArtistEditorState extends State<ArtistEditor> {
         final values = {
           'name': name,
           'url': uri?.toString() ?? '',
+          'alias': alias,
           'contact': contact,
         };
         if (old == null) {
@@ -456,7 +458,7 @@ class _ArtistEditorState extends State<ArtistEditor> {
 
   @override
   Widget build(BuildContext context) => _DraftGuard(
-    values: [name, link, contact],
+    values: [name, link, alias, contact],
     busy: busy,
     child: Scaffold(
       appBar: AppBar(
@@ -498,6 +500,16 @@ class _ArtistEditorState extends State<ArtistEditor> {
             ),
           const SizedBox(height: 16),
           TextFormField(
+            initialValue: alias,
+            autocorrect: false,
+            decoration: InputDecoration(
+              labelText: tr('画师别名（选填）'),
+              border: const OutlineInputBorder(),
+            ),
+            onChanged: (s) => setState(() => alias = s.trim()),
+          ),
+          const SizedBox(height: 16),
+          TextFormField(
             initialValue: contact,
             minLines: 1,
             maxLines: 3,
@@ -533,13 +545,7 @@ class _ArtistPickerState extends State<ArtistPicker> {
   String query = '';
   @override
   Widget build(BuildContext context) {
-    final matches = widget.rows
-        .where(
-          (r) => '${r['name']} ${r['url']} ${r['contact'] ?? ''}'
-              .toLowerCase()
-              .contains(query),
-        )
-        .toList();
+    final matches = widget.rows.where((r) => _matchesArtist(r, query)).toList();
     return Scaffold(
       appBar: AppBar(title: Text(tr('选择画师'))),
       body: Column(

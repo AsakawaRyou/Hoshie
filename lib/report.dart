@@ -231,10 +231,16 @@ List<RowData> reportSheets(
   );
   add(
     'artists',
-    {'artistId': '画师编号', 'name': '画师', 'url': '主页链接', 'contact': '联系方式'},
+    {
+      'artistId': '画师编号',
+      'name': '画师',
+      'url': '主页链接',
+      'contact': '联系方式',
+      'alias': '画师别名',
+    },
     [
       for (final a in rows('artists'))
-        [a['id'], a['name'], a['url'], a['contact']],
+        [a['id'], a['name'], a['url'], a['contact'], a['alias'] ?? ''],
     ],
   );
   add(

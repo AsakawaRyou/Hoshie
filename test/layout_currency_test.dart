@@ -116,6 +116,25 @@ void main() {
           find.byType(Divider),
           link.isNotEmpty && contact.isNotEmpty ? findsOneWidget : findsNothing,
         );
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ArtistContactInfo(url: link, alias: 'Mika', contact: contact),
+            ),
+          ),
+        );
+        final alias = find.text('Mika');
+        expect(alias, findsOneWidget);
+        expect(
+          find.byType(Divider),
+          findsNWidgets([link, contact].where((v) => v.isNotEmpty).length),
+        );
+        if (link.isNotEmpty) {
+          expect(tester.getTopLeft(find.text(link)).dy, lessThan(tester.getTopLeft(alias).dy));
+        }
+        if (contact.isNotEmpty) {
+          expect(tester.getTopLeft(alias).dy, lessThan(tester.getTopLeft(find.text(contact)).dy));
+        }
       }
     }
   });

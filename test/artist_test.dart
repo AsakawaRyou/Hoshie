@@ -10,6 +10,7 @@ import 'package:hoshie/main.dart'
         cloudRunner,
         CharacterPage,
         upgradeContactBackup,
+        upgradeArtistAliasBackup,
         ArtistsPage,
         artistSummaries,
         ArtistOverview,
@@ -69,6 +70,7 @@ class _MemoryArtists extends Fake implements Database, Transaction {
         'id': id,
         'name': values['name'],
         'url': values['url'],
+        'alias': values['alias'],
         'contact': values['contact'],
         'ordersCount': 0,
         'base': null,
@@ -312,6 +314,8 @@ void main() {
       ],
     };
     upgradeContactBackup(data);
+    upgradeArtistAliasBackup(data);
+    expect(data['artists'][0]['alias'], '');
     expect(data['artists'][0]['contact'], '');
     expect(data['artists'][0]['url'], 'https://example.org');
   });
@@ -359,6 +363,7 @@ void main() {
     await tester.tap(find.byType(FloatingActionButton));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).first, 'Zeta');
+    await tester.enterText(find.byType(TextFormField).at(2), '  Starlight  ');
     await tester.enterText(find.byType(TextFormField).last, 'zeta@example.org');
     await tester.tap(find.widgetWithText(TextButton, '保存'));
     await tester.pumpAndSettle();
@@ -368,7 +373,7 @@ void main() {
       'Artist 1',
     );
     expect(find.text('Zeta'), findsNothing);
-    await tester.enterText(find.byType(TextField), 'Zeta');
+    await tester.enterText(find.byType(TextField), 'starlight');
     await tester.pumpAndSettle();
     final saved = find.byKey(const ValueKey<int>(16));
     expect(
@@ -379,8 +384,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ArtistOverview), findsOneWidget);
     expect(
-      tester.widget<SelectableText>(find.byType(SelectableText)).data,
-      'zeta@example.org',
+      tester
+          .widgetList<SelectableText>(find.byType(SelectableText))
+          .map((t) => t.data),
+      ['Starlight', 'zeta@example.org'],
     );
     expect(find.text('暂无关联稿件'), findsNothing);
     expect(find.text('关联稿件'), findsNothing);

@@ -277,7 +277,7 @@ class _EditorState extends State<Editor> {
       (entries.first.paid ?? 0) > 0 &&
       entries.first.paid == data['price'];
   late bool single = oneComplete;
-  late bool full = single;
+  late bool full = widget.item == null || single;
   final remainder = PaymentDraft();
   PaymentDraft get finalPayment => single ? entries.first : remainder;
   List<PaymentDraft> get history => single ? const <PaymentDraft>[] : entries;

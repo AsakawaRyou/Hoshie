@@ -426,7 +426,7 @@ class _BackupPageState extends State<BackupPage> {
         final files = referenced(data);
         final payload = {
           'format': 'Hoshie',
-          'version': 11,
+          'version': 12,
           'uuids': identities,
           'platformPalette': 2,
           'time': DateTime.now().toUtc().toIso8601String(),
@@ -464,7 +464,9 @@ class _BackupPageState extends State<BackupPage> {
             jsonDecode(await json.readAsString()) as Map<String, dynamic>;
         requireBackup(
           payload['format'] == 'Hoshie' &&
-              [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].contains(payload['version']),
+              payload['version'] is int &&
+              payload['version'] >= 1 &&
+              payload['version'] <= 12,
         );
         final time = DateTime.parse(payload['time'] as String).toLocal();
         final content = payload['tables'] as Map<String, dynamic>;
@@ -501,6 +503,9 @@ class _BackupPageState extends State<BackupPage> {
         if ((payload['version'] as int) < 10) {
           upgradeExchangeBackup(content);
         }
+        if (payload['version'] < 12) {
+          upgradeArtistAliasBackup(content);
+        }
         final data = <String, List<RowData>>{
           for (final table in backupTables)
             table: [
@@ -509,7 +514,7 @@ class _BackupPageState extends State<BackupPage> {
             ],
         };
         await checkSnapshot(db, data);
-        final identities = payload['version'] == 11
+        final identities = payload['version'] >= 11
             ? backupIdentities(data, payload['uuids'])
             : null;
         if (payload['platformPalette'] == null) {
@@ -680,6 +685,12 @@ void upgradeDatesBackup(Map<String, dynamic> content) {
   content['currency_order'] = <RowData>[];
   for (final row in content['orders'] as List) {
     row['orderedOn'] = '';
+  }
+}
+
+void upgradeArtistAliasBackup(Map<String, dynamic> content) {
+  for (final artist in content['artists'] as List) {
+    artist['alias'] = '';
   }
 }
 

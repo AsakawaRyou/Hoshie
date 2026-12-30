@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hoshie/cloud_transport.dart';
 import 'package:hoshie/main.dart' show CloudChoice, runCloud;
@@ -120,6 +121,62 @@ void main() {
           return choice.token;
         }
       }
+
+      test('旧库升级后仅重新上传全部画师一次，保留联系方式和身份', () async {
+        await db.execute('ALTER TABLE artists DROP COLUMN alias');
+        await db.setVersion(16);
+        for (final name in ['A', 'B', 'C']) {
+          await db.insert('artists', {'name': name, 'contact': 'contact-$name'});
+        }
+        await sync();
+        Map index() => jsonDecode(
+          utf8.decode(server.objects['head.json']!.bytes),
+        )['index'] as Map;
+        final before = index();
+        Future<List<RowData>> identities() =>
+            db.query('local_changes', columns: ['uid'], orderBy: 'uid');
+        final ids = await identities();
+        await db.close();
+        db = await openStore();
+        final artists = await db.query('artists', orderBy: 'id');
+        expect(artists.map((row) => row['alias']), ['', '', '']);
+        expect(artists.first['contact'], 'contact-A');
+        expect(await db.query('local_changes', where: 'dirty=1'), hasLength(3));
+        await sync();
+        final after = index();
+        expect(after.keys, unorderedEquals(before.keys));
+        expect(
+          after.keys.where((key) => before[key] != after[key]),
+          unorderedEquals(['artists_1', 'artists_2', 'artists_3']),
+        );
+        final writes = server.writes;
+        expect(await db.query('local_changes', where: 'dirty=1'), isEmpty);
+        expect(await identities(), ids);
+        await db.close();
+        db = await openStore();
+        await sync();
+        expect(server.writes, writes);
+      });
+
+      test('云端画师别名可恢复，也可清空', () async {
+        const channel = MethodChannel('plugins.flutter.io/path_provider');
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(channel, (_) async => root.path);
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        await db.insert('artists', {'name': 'A'});
+        await sync();
+        for (final alias in ['星星', '']) {
+          await db.update('artists', {'alias': alias});
+          server.stop = _Stop.afterPublish;
+          await expectLater(sync(), cancelled);
+          server.stop = null;
+          await db.update('artists', {'alias': 'local'});
+          final token = await conflict(expectedCloud: 'A');
+          await sync(direction: 'download', approved: token);
+          expect((await db.query('artists')).single['alias'], alias);
+        }
+      });
 
       for (final before in [true, false]) {
         test('索引写入${before ? "前" : "后"}中断，重启后安全重试', () async {
