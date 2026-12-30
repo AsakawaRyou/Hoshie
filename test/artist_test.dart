@@ -10,7 +10,7 @@ import 'package:hoshie/main.dart'
         cloudRunner,
         CharacterPage,
         upgradeContactBackup,
-        upgradeArtistAliasBackup,
+        upgradeArtistDetailsBackup,
         ArtistsPage,
         artistSummaries,
         ArtistOverview,
@@ -72,6 +72,7 @@ class _MemoryArtists extends Fake implements Database, Transaction {
         'url': values['url'],
         'alias': values['alias'],
         'contact': values['contact'],
+        'note': values['note'],
         'ordersCount': 0,
         'base': null,
         'spent': 0,
@@ -314,8 +315,9 @@ void main() {
       ],
     };
     upgradeContactBackup(data);
-    upgradeArtistAliasBackup(data);
+    upgradeArtistDetailsBackup(data);
     expect(data['artists'][0]['alias'], '');
+    expect(data['artists'][0]['note'], '');
     expect(data['artists'][0]['contact'], '');
     expect(data['artists'][0]['url'], 'https://example.org');
   });
@@ -364,7 +366,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).first, 'Zeta');
     await tester.enterText(find.byType(TextFormField).at(2), '  Starlight  ');
-    await tester.enterText(find.byType(TextFormField).last, 'zeta@example.org');
+    await tester.enterText(find.byType(TextFormField).at(3), 'zeta@example.org');
+    await tester.enterText(find.byType(TextFormField).last, '  偏好邮件\n周末回复  ');
     await tester.tap(find.widgetWithText(TextButton, '保存'));
     await tester.pumpAndSettle();
     expect(find.text('Artist 1'), findsWidgets);
@@ -387,7 +390,7 @@ void main() {
       tester
           .widgetList<SelectableText>(find.byType(SelectableText))
           .map((t) => t.data),
-      ['Starlight', 'zeta@example.org'],
+      ['Starlight', 'zeta@example.org', '偏好邮件\n周末回复'],
     );
     expect(find.text('暂无关联稿件'), findsNothing);
     expect(find.text('关联稿件'), findsNothing);

@@ -174,7 +174,7 @@ void main() {
     final db = await openStore();
     await db.insert('prefs', {'id': 1, 'unit': 'CNY', 'seed': defaultSeed});
     await db.insert('profile', {'id': 1, 'nickname': '星绘', 'avatar': ''});
-    await db.insert('artists', {'name': 'A', 'alias': '星星'});
+    await db.insert('artists', {'name': 'A', 'alias': '星星', 'note': '周末回复'});
     final ids = <String, String>{};
     final data = await snapshot(db, identities: ids);
     await checkSnapshot(db, data);
@@ -190,7 +190,7 @@ void main() {
         key: (decoded['tables'][key] as List).cast<RowData>(),
     };
     await db.update('profile', {'nickname': 'changed'});
-    await db.update('artists', {'alias': ''});
+    await db.update('artists', {'alias': '', 'note': ''});
     await replaceSnapshot(
       db,
       folder,
@@ -204,7 +204,9 @@ void main() {
       await loadConfig(reopened);
       expect(initialized, isTrue);
       expect(nickname, '星绘');
-      expect((await reopened.query('artists')).single['alias'], '星星');
+      final artist = (await reopened.query('artists')).single;
+      expect(artist['alias'], '星星');
+      expect(artist['note'], '周末回复');
       final restoredIds = <String, String>{};
       await snapshot(reopened, identities: restoredIds);
       expect(restoredIds, ids);

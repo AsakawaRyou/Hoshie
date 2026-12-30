@@ -123,6 +123,7 @@ void main() {
       }
 
       test('旧库升级后仅重新上传全部画师一次，保留联系方式和身份', () async {
+        await db.execute('ALTER TABLE artists DROP COLUMN note');
         await db.execute('ALTER TABLE artists DROP COLUMN alias');
         await db.setVersion(16);
         for (final name in ['A', 'B', 'C']) {
@@ -136,10 +137,18 @@ void main() {
         Future<List<RowData>> identities() =>
             db.query('local_changes', columns: ['uid'], orderBy: 'uid');
         final ids = await identities();
+        Future<List<int>> revisions() async => [
+          for (final row in await db.query('local_changes',
+              where: "entity='artists'", orderBy: 'uid'))
+            row['revision'] as int,
+        ];
+        final original = await revisions();
         await db.close();
         db = await openStore();
         final artists = await db.query('artists', orderBy: 'id');
         expect(artists.map((row) => row['alias']), ['', '', '']);
+        expect(artists.map((row) => row['note']), ['', '', '']);
+        expect(await revisions(), original.map((n) => n + 1));
         expect(artists.first['contact'], 'contact-A');
         expect(await db.query('local_changes', where: 'dirty=1'), hasLength(3));
         await sync();
@@ -158,7 +167,7 @@ void main() {
         expect(server.writes, writes);
       });
 
-      test('云端画师别名可恢复，也可清空', () async {
+      test('云端画师别名和备注可一起恢复，也可单独清空', () async {
         const channel = MethodChannel('plugins.flutter.io/path_provider');
         final messenger =
             TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -166,15 +175,17 @@ void main() {
         addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
         await db.insert('artists', {'name': 'A'});
         await sync();
-        for (final alias in ['星星', '']) {
-          await db.update('artists', {'alias': alias});
+        for (final (alias, note) in [('星星', '第一行\n第二行'), ('星星', ''), ('', '')]) {
+          await db.update('artists', {'alias': alias, 'note': note});
           server.stop = _Stop.afterPublish;
           await expectLater(sync(), cancelled);
           server.stop = null;
-          await db.update('artists', {'alias': 'local'});
+          await db.update('artists', {'alias': 'local', 'note': 'local'});
           final token = await conflict(expectedCloud: 'A');
           await sync(direction: 'download', approved: token);
-          expect((await db.query('artists')).single['alias'], alias);
+          final artist = (await db.query('artists')).single;
+          expect(artist['alias'], alias);
+          expect(artist['note'], note);
         }
       });
 

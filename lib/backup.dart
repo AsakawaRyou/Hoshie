@@ -504,7 +504,7 @@ class _BackupPageState extends State<BackupPage> {
           upgradeExchangeBackup(content);
         }
         if (payload['version'] < 12) {
-          upgradeArtistAliasBackup(content);
+          upgradeArtistDetailsBackup(content);
         }
         final data = <String, List<RowData>>{
           for (final table in backupTables)
@@ -688,9 +688,10 @@ void upgradeDatesBackup(Map<String, dynamic> content) {
   }
 }
 
-void upgradeArtistAliasBackup(Map<String, dynamic> content) {
+void upgradeArtistDetailsBackup(Map<String, dynamic> content) {
   for (final artist in content['artists'] as List) {
     artist['alias'] = '';
+    artist['note'] = '';
   }
 }
 

@@ -1,12 +1,13 @@
 part of 'main.dart';
 
 class ArtistContactInfo extends StatelessWidget {
-  final String url, alias, contact;
+  final String url, alias, contact, note;
   const ArtistContactInfo({
     super.key,
     required this.url,
     this.alias = '',
     required this.contact,
+    this.note = '',
   });
   @override
   Widget build(BuildContext context) {
@@ -14,6 +15,7 @@ class ArtistContactInfo extends StatelessWidget {
     final details = [
       if (alias.trim().isNotEmpty) (tr('画师别名'), alias.trim()),
       if (contact.trim().isNotEmpty) (tr('联系方式'), contact.trim()),
+      if (note.trim().isNotEmpty) (tr('备注'), note.trim()),
     ];
     if (link.isEmpty && details.isEmpty) {
       return const SizedBox.shrink();
@@ -217,6 +219,7 @@ class _ArtistOverviewState extends State<ArtistOverview>
     final url = artist['url'] as String;
     final alias = artist['alias'] as String? ?? '';
     final contact = artist['contact'] as String? ?? '';
+    final note = artist['note'] as String? ?? '';
     final notes = [
       if (rows.any((o) => o['orderedOn'] == '')) tr('未填写下单日期的稿件仅计入全部约稿。'),
       if (rows.any((o) => installments(o).any((p) => p['paidOn'] == '')))
@@ -249,10 +252,15 @@ class _ArtistOverviewState extends State<ArtistOverview>
             ],
           ),
         ),
-        if ([url, alias, contact].any((v) => v.trim().isNotEmpty))
+        if ([url, alias, contact, note].any((v) => v.trim().isNotEmpty))
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
-            child: ArtistContactInfo(url: url, alias: alias, contact: contact),
+            child: ArtistContactInfo(
+              url: url,
+              alias: alias,
+              contact: contact,
+              note: note,
+            ),
           ),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),

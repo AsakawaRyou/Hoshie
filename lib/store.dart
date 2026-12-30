@@ -116,7 +116,8 @@ Future<Database> openStore({String? testPath}) async {
       }
       if (old < 17) {
         await db.execute(addArtistAlias);
-        // Publish the new field once, including artists with an empty alias.
+        await db.execute(addArtistNote);
+        // Publish both new fields in the same artist update.
         await db.execute(_touch('artists', 'localId IS NOT NULL'));
       }
     },
@@ -142,6 +143,7 @@ Future<Database> openStore({String? testPath}) async {
       await addOrderPreferences(db);
       await db.execute(addArtistContact);
       await db.execute(addArtistAlias);
+      await db.execute(addArtistNote);
       await db.execute(createOrderTags);
       await addJournal(db);
       await addEvents(db);
@@ -517,6 +519,8 @@ String personalImage = '';
 
 const addArtistAlias =
     "ALTER TABLE artists ADD COLUMN alias TEXT NOT NULL DEFAULT ''";
+const addArtistNote =
+    "ALTER TABLE artists ADD COLUMN note TEXT NOT NULL DEFAULT ''";
 const addArtistContact =
     "ALTER TABLE artists ADD COLUMN contact TEXT NOT NULL DEFAULT ''";
 const createArtists =

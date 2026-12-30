@@ -327,7 +327,10 @@ class _Incoming {
       final table = key.substring(0, split);
       requireBackup(_parents.contains(table));
       final row = RowData.from(value['row'] as Map);
-      if (table == 'artists') row.putIfAbsent('alias', () => '');
+      if (table == 'artists') {
+        row.putIfAbsent('alias', () => '');
+        row.putIfAbsent('note', () => '');
+      }
       requireBackup(
         key == '${table}_${row['id']}' &&
             _identity.hasMatch(value['uid'] as String),

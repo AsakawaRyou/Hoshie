@@ -82,10 +82,10 @@ bool _matchesArtist(RowData row, String query) =>
         .contains(query);
 
 const artistSummarySql = '''
-SELECT a.id,a.name,a.url,a.alias,a.contact,o.base AS base,COUNT(o.id) AS ordersCount,
+SELECT a.id,a.name,a.url,a.alias,a.contact,a.note,o.base AS base,COUNT(o.id) AS ordersCount,
        COALESCE(SUM(o.actual),0) AS spent
 FROM artists a LEFT JOIN orders o ON o.artist=a.name
-GROUP BY a.id,a.name,a.url,a.alias,a.contact,o.base
+GROUP BY a.id,a.name,a.url,a.alias,a.contact,a.note,o.base
 ORDER BY a.id,o.base
 ''';
 
@@ -102,6 +102,7 @@ List<RowData> artistSummaries(List<RowData> groups) {
         'url': group['url'],
         'alias': group['alias'] ?? '',
         'contact': group['contact'] ?? '',
+        'note': group['note'] ?? '',
         'count': 0,
       },
     );
@@ -385,6 +386,7 @@ class _ArtistEditorState extends State<ArtistEditor> {
   late String link = widget.item?['url'] as String? ?? '';
   late String alias = widget.item?['alias'] as String? ?? '';
   late String contact = widget.item?['contact'] as String? ?? '';
+  late String note = widget.item?['note'] as String? ?? '';
   bool busy = false;
   Future<void> save({bool remove = false}) async {
     if (busy) {
@@ -414,6 +416,7 @@ class _ArtistEditorState extends State<ArtistEditor> {
           'url': uri?.toString() ?? '',
           'alias': alias,
           'contact': contact,
+          'note': note,
         };
         if (old == null) {
           await t.insert('artists', values);
@@ -458,7 +461,7 @@ class _ArtistEditorState extends State<ArtistEditor> {
 
   @override
   Widget build(BuildContext context) => _DraftGuard(
-    values: [name, link, alias, contact],
+    values: [name, link, alias, contact, note],
     busy: busy,
     child: Scaffold(
       appBar: AppBar(
@@ -519,6 +522,17 @@ class _ArtistEditorState extends State<ArtistEditor> {
               border: const OutlineInputBorder(),
             ),
             onChanged: (s) => setState(() => contact = s.trim()),
+          ),
+          const SizedBox(height: 16),
+          TextFormField(
+            initialValue: note,
+            minLines: 2,
+            maxLines: 5,
+            decoration: InputDecoration(
+              labelText: tr('备注（选填）'),
+              border: const OutlineInputBorder(),
+            ),
+            onChanged: (s) => setState(() => note = s.trim()),
           ),
           if (widget.item != null)
             TextButton(
