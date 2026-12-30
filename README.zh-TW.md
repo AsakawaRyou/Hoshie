@@ -1,8 +1,18 @@
-# Hoshie
+<div align="center">
+  <h1 align="center">
+    <img src="./assets/images/hoshie.png" width="200">
+    <br/>
+    Hoshie
+  </h1>
+</div>
+
+<div align="center">
 
 [简体中文](./README.md) | 繁體中文 | [English](./README.en.md) | [日本語](./README.ja.md)
 
 Hoshie 是一款以 Flutter 開發、專為委託人設計的個人委託管理應用程式。**支援 Android 與 Windows。**
+
+</div>
 
 ## 主要功能
 

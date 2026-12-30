@@ -1,8 +1,18 @@
-# Hoshie
+<div align="center">
+  <h1 align="center">
+    <img src="./assets/images/hoshie.png" width="200">
+    <br/>
+    Hoshie
+  </h1>
+</div>
+
+<div align="center">
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en.md) | 日本語
 
 Flutter で開発した、イラストの依頼者向けの個人用コミッション管理アプリです。**Android と Windows に対応しています。**
+
+</div>
 
 ## 主な機能
 

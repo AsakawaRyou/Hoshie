@@ -1,8 +1,18 @@
-# Hoshie
+<div align="center">
+  <h1 align="center">
+    <img src="./assets/images/hoshie.png" width="200">
+    <br/>
+    Hoshie
+  </h1>
+</div>
+
+<div align="center">
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | English | [日本語](./README.ja.md)
 
 Built with Flutter, Hoshie helps you manage the artwork you commission. **Available on Android and Windows.**
+
+</div>
 
 ## Features
 

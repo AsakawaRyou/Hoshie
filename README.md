@@ -1,8 +1,18 @@
-# Hoshie
+<div align="center">
+  <h1 align="center">
+    <img src="./assets/images/hoshie.png" width="200">
+    <br/>
+    Hoshie
+  </h1>
+</div>
+
+<div align="center">
 
 简体中文 | [繁體中文](./README.zh-TW.md) | [English](./README.en.md) | [日本語](./README.ja.md)
 
 基于 Flutter 开发的一款面向约稿人的个人约稿管理应用。**支持 Android 端和 Windows 端。**
+
+</div>
 
 ## 主要功能
 
