@@ -15,10 +15,14 @@ Future<void> openFilter(
   addTearDown(tester.view.resetPhysicalSize);
   final old = choices;
   addTearDown(() => choices = old);
-  choices = List.generate(
-    count,
-    (i) => {'category': 'tag', 'id': i, 'name': 'Tag-$i'},
-  );
+  choices = [
+    for (var i = 0; i < count; i++)
+      {'category': 'tag', 'id': i, 'name': 'Tag-$i'},
+    for (var i = 0; i < 12; i++) ...[
+      {'category': 'stage', 'id': 100 + i, 'name': 'Stage-$i'},
+      {'category': 'platform', 'id': 200 + i, 'name': 'Platform-$i'},
+    ],
+  ];
   final page = FilterPage(
     filter,
     List.generate(count, (i) => {'id': i, 'name': 'Role-$i'}),
@@ -93,6 +97,48 @@ void main() {
     expect(result!.ranges['scheduledFrom'], '');
     expect(result!.ranges['scheduledTo'], '2026-05-01');
     expect(f.ranges['scheduledFrom'], '2026-05-02');
+  });
+
+  testWidgets('其他高级筛选分组也保留行间距和底部留白', (tester) async {
+    await openFilter(tester, OrderFilter(), 0, (_) {});
+    for (final key in [
+      'payment',
+      'kind',
+      'stage',
+      'platform',
+      'license',
+      'currency',
+    ]) {
+      final tile = find.byKey(PageStorageKey(key));
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      final chips = find.descendant(
+        of: tile,
+        matching: find.byType(FilterChip),
+      );
+      final first = tester.getRect(chips.first);
+      var previous = first;
+      final count = chips.evaluate().length;
+      for (var i = 1; i < count; i++) {
+        final rect = tester.getRect(chips.at(i));
+        if (rect.top != previous.top) {
+          expect(rect.top - previous.bottom, greaterThanOrEqualTo(6));
+        }
+        previous = rect;
+      }
+      if (key == 'stage' || key == 'platform') {
+        expect(previous.top, greaterThan(first.top));
+      }
+      expect(
+        tester.getRect(tile).bottom - previous.bottom,
+        greaterThanOrEqualTo(6),
+      );
+      expect(find.byType(SearchBox), findsNothing);
+      await tester.tap(
+        find.descendant(of: tile, matching: find.byType(ListTile)).first,
+      );
+      await tester.pumpAndSettle();
+    }
   });
 
   for (final count in [10, 11]) {

@@ -277,10 +277,8 @@ class _FilterPageState extends State<FilterPage> {
       children: [
         if (hint != null && labels.length > 10)
           _FilterChoices(tr(hint), labels, chip)
-        else if (hint != null)
-          _filterChoiceWrap(labels.entries.map(chip).toList())
         else
-          Wrap(spacing: 6, children: labels.entries.map(chip).toList()),
+          _filterChoiceWrap(labels.entries.map(chip).toList()),
       ],
     );
   }
