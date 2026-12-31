@@ -353,7 +353,15 @@ class _CharacterPageState extends State<CharacterPage>
         return Column(
           children: [
             avatar(widget.folder, data, radius: 46),
-            CharacterSummary(rows),
+            CharacterSummary(
+              rows,
+              onSelect: (filter) => _showRelatedOrders(
+                context,
+                filter,
+                'characters',
+                data['id'] as int,
+              ),
+            ),
             if (rows.isNotEmpty) ListTile(title: Text(tr('关联约稿'))),
           ],
         );

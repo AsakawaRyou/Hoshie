@@ -31,6 +31,14 @@ class _EditorState extends State<Editor> {
         (orderId == null || state.widget.item?['id'] == orderId),
   );
 
+  static bool hasPendingChanges(Database db) => _open.any((state) {
+    if (!state.mounted || !identical(state.widget.db, db)) return false;
+    final route = ModalRoute.of(state.context);
+    return route != null &&
+        route.isActive &&
+        route.popDisposition == RoutePopDisposition.doNotPop;
+  });
+
   late final RowData data =
       Map<String, Object?>.from(
           widget.item ??

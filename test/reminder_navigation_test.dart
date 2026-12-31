@@ -14,6 +14,8 @@ import 'package:hoshie/main.dart'
     show
         Hoshie,
         Home,
+        FilterPage,
+        OrderFilter,
         Details,
         OrderCalendar,
         OrderListRow,
@@ -25,6 +27,8 @@ import 'package:hoshie/main.dart'
         cloudRunner,
         Editor,
         CharacterPage,
+        CharacterSummary,
+        OrderCounts,
         ArtistEditor;
 import 'package:hoshie/store.dart';
 import 'package:sqflite/sqflite.dart' show Database, Transaction;
@@ -72,6 +76,34 @@ class _Db extends Fake implements Database, Transaction {
           },
           ...extraOrders,
         ],
+      ]);
+    }
+    return super.noSuchMethod(call);
+  }
+}
+
+class _OverviewDb extends _MenuDb {
+  _OverviewDb() : super(false);
+
+  @override
+  dynamic noSuchMethod(Invocation call) {
+    final sql = call.positionalArguments.first.toString();
+    if (sql == 'artists') {
+      return Future.value(<RowData>[
+        {'id': 8, 'name': '画师甲', 'url': ''},
+      ]);
+    }
+    if (sql == 'prefs') {
+      return Future.value(<RowData>[{'unit': unit, 'seed': seed}]);
+    }
+    if (sql.startsWith('SELECT * FROM orders WHERE artist=')) {
+      return Future.value(extraOrders.where((o) => o['artist'] == '画师甲').toList());
+    }
+    if (sql.contains('FROM order_characters l')) {
+      return Future.value(<RowData>[
+        for (final row in extraOrders)
+          if (row['id'] != 5)
+            {'orderId': row['id'], 'characterId': 4, 'name': characterName},
       ]);
     }
     return super.noSuchMethod(call);
@@ -278,6 +310,116 @@ void main() {
       await tester.tap(edit);
       await tester.pumpAndSettle();
       expect(find.text('角色乙'), findsOneWidget);
+    });
+  }
+
+  for (final windows in [false, true]) {
+    testWidgets('角色与画师详情统计跳到约稿并应用高级筛选 Windows=$windows', (tester) async {
+      final previous = initialized;
+      final oldChoices = choices;
+      choices = [
+        {'id': 1, 'category': 'stage', 'name': '草稿', 'kind': '进行中'},
+        {'id': 2, 'category': 'stage', 'name': '计划中', 'kind': '计划中'},
+      ];
+      addTearDown(() => choices = oldChoices);
+      initialized = true;
+      addTearDown(() => initialized = previous);
+      FlutterSecureStorage.setMockInitialValues({
+        'hoshie.autoCheckUpdates': '0',
+        'hoshie.orders.filter': '已取消',
+      });
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(windows ? 1280 : 420, 900);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      debugDefaultTargetPlatformOverride =
+          windows ? TargetPlatform.windows : TargetPlatform.android;
+      try {
+        final db = _OverviewDb();
+        final sample = (await db.rawQuery('SELECT * FROM orders')).single;
+        final now = DateTime.now();
+        final otherMonth = DateTime(now.year, now.month == 1 ? 2 : 1);
+        final dates = [
+          '',
+          dateKey(DateTime(now.year - 1)),
+          dateKey(otherMonth),
+          dateKey(now),
+          dateKey(now),
+          dateKey(now),
+        ];
+        db.extraOrders = [
+          for (final (i, date) in dates.indexed)
+            {
+              ...sample,
+              'id': i + 1,
+              'artist': i == 5 ? '画师乙' : '画师甲',
+              'stage': i == 1 || i == 2 ? '计划中' : '草稿',
+              'title': '测试稿件$i',
+              'orderedOn': date,
+            },
+        ];
+        await tester.pumpWidget(Hoshie(db, Directory('.'), 0));
+        await tester.pumpAndSettle();
+        for (final character in [true, false]) {
+          final labels = ['全部约稿', '本年约稿', if (!character) '本月约稿', '进行中'];
+          for (final (i, label) in labels.indexed) {
+            await tester.tap(find.byIcon(
+              character ? Icons.people_outline : Icons.brush_outlined,
+            ));
+            await tester.pumpAndSettle();
+            await tester.tap(find.text(character ? '角色甲' : '画师甲'));
+            await tester.pumpAndSettle();
+            final target = find.descendant(
+              of: find.byType(character ? CharacterSummary : OrderCounts),
+              matching: find.text(label),
+            );
+            await tester.tap(target);
+            await tester.pumpAndSettle();
+            final ids = tester.widgetList<OrderListRow>(find.byType(OrderListRow))
+                .map((row) => row.order['id']);
+            expect(ids, unorderedEquals([
+              if (i == 0) ...[1, 2],
+              if (label == '进行中') 1,
+              if (i < 2) 3,
+              4,
+              character ? 6 : 5,
+            ]));
+            await tester.tap(find.byTooltip('高级筛选'));
+            await tester.pumpAndSettle();
+            final filter = tester.widget<FilterPage>(find.byType(FilterPage)).filter;
+            expect(filter.groups, {
+              if (character) 'characters': {4} else 'artist': {'画师甲'},
+              if (label == '进行中') 'kind': {'进行中'},
+            });
+            final period = i == 0 || label == '进行中'
+                ? OrderFilter()
+                : OrderFilter.period(now, year: i == 1);
+            expect((filter.from, filter.to), (period.from, period.to));
+            await tester.binding.handlePopRoute();
+            await tester.pumpAndSettle();
+          }
+        }
+        for (final name in ['角色甲', '画师甲']) {
+          await tester.tap(find.text('测试稿件3'));
+          await tester.pumpAndSettle();
+          final link = find.descendant(
+            of: find.byType(Details),
+            matching: find.text(name),
+          );
+          await tester.ensureVisible(link);
+          await tester.pumpAndSettle();
+          await tester.tap(link);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(name == '角色甲' ? '本年约稿' : '本月约稿'));
+          await tester.pumpAndSettle();
+          expect(find.byType(Details), findsNothing);
+          expect(find.byType(OrderListRow), findsNWidgets(name == '角色甲' ? 3 : 2));
+          expect(find.text(name == '角色甲' ? '测试稿件5' : '测试稿件4'), findsOneWidget);
+        }
+      } finally {
+        await tester.pumpWidget(const SizedBox());
+        debugDefaultTargetPlatformOverride = null;
+      }
     });
   }
 
@@ -765,12 +907,66 @@ void main() {
     await tapWidget({'widget': 'unpaid'});
     expect(selected('待付款'), isTrue);
     expect(find.text('星空'), findsOneWidget);
-    await tapWidget({'day': '2028-02-29', 'orderId': 42});
+    await tapWidget({'widget': 'order', 'day': '2028-02-29', 'orderId': 42});
     expect(find.byType(Details), findsOneWidget);
     await tapWidget({'widget': 'active'});
     expect(find.byType(Details), findsNothing);
     expect(selected('进行中'), isTrue);
   });
+
+  for (final creating in [false, true]) {
+    testWidgets('未保存约稿时拦截所有小组件入口，撤销修改后可以跳转 新建=$creating', (tester) async {
+      prepareWidgetEditor();
+      final db = _Db();
+      final sample = (await db.rawQuery('SELECT * FROM orders')).single;
+      db.extraOrders = [
+        {...sample, 'id': 55, 'title': '另一份约稿'},
+      ];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      const other = {'widget': 'order', 'day': '2028-02-29', 'orderId': 55};
+      Map<String, Object> target = creating
+          ? {'widget': 'add'}
+          : {'widget': 'order', 'day': '2028-02-29', 'orderId': 42};
+      messenger.setMockMethodCallHandler(documents, (call) async {
+        if (call.method == 'takeReminder') return target;
+        return null;
+      });
+      Future<void> tapWidget(Map<String, Object> next) async {
+        target = next;
+        await messenger.handlePlatformMessage(
+          documents.name,
+          documents.codec.encodeMethodCall(const MethodCall('reminderTap')),
+          (_) {},
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(home: Home(db, Directory('.'), 0, () {}, (_) {})),
+      );
+      await tester.pumpAndSettle();
+      if (!creating) {
+        await tester.tap(find.text('编辑'));
+        await tester.pumpAndSettle();
+      }
+      final title = find.byKey(const ValueKey('title'));
+      await tester.enterText(title, '未保存的修改');
+      await tester.pumpAndSettle();
+      for (final action in ['order', 'home', 'stats', 'active', 'unpaid', 'add']) {
+        await tapWidget(action == 'order' ? other : {'widget': action});
+        expect(find.text('请先完成当前约稿的编辑'), findsOneWidget);
+        expect(find.text('未保存的修改'), findsOneWidget);
+        expect(find.byType(Editor, skipOffstage: false), findsOneWidget);
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pumpAndSettle();
+        expect(find.text('请先完成当前约稿的编辑'), findsNothing);
+      }
+      await tester.enterText(title, creating ? '' : '星空');
+      await tester.pumpAndSettle();
+      await tapWidget(other);
+      expect(tester.widget<Details>(find.byType(Details)).item['id'], 55);
+    });
+  }
 
   testWidgets('近期稿件重复点击正在编辑的约稿时保留原稿，退出后可以再打开', (tester) async {
     prepareWidgetEditor();

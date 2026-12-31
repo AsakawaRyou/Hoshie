@@ -321,7 +321,11 @@ class _FilterPageState extends State<FilterPage> {
           '': tr('未指定'),
           for (final r in options('platform')) r['name']!: choiceName(r),
         }),
-        section('画师', 'artist', {for (final v in widget.artists) v: v}),
+        section('画师', 'artist', {
+          for (final v in widget.artists) v: v,
+          for (final v in widget.filter.groups['artist'] ?? const <Object>{})
+            if (v is String) v: v,
+        }),
         section('角色', 'characters', {
           for (final r in widget.people) r['id']!: r['name'] as String,
         }),
@@ -464,12 +468,20 @@ class StatsPage extends StatelessWidget {
 
 class CharacterSummary extends StatelessWidget {
   final List<RowData> rows;
-  const CharacterSummary(this.rows, {super.key});
+  final ValueChanged<OrderFilter> onSelect;
+  const CharacterSummary(this.rows, {required this.onSelect, super.key});
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    Widget cell(String name, String value) => Expanded(
-      child: Column(
+    final now = DateTime.now();
+    final shortcuts = _orderShortcuts(
+      rows,
+      now,
+      includeMonth: false,
+      includeActive: true,
+    );
+    Widget cell(String name, String value, {VoidCallback? onTap}) {
+      final content = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(tr(name), style: theme.textTheme.bodySmall),
@@ -481,8 +493,21 @@ class CharacterSummary extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
+      );
+      return Expanded(
+        child: onTap == null
+            ? content
+            : Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  onTap: onTap,
+                  borderRadius: appCorners(8),
+                  child: content,
+                ),
+              ),
+      );
+    }
+
     return Container(
       padding: const EdgeInsets.all(16),
       margin: const EdgeInsets.symmetric(vertical: 14),
@@ -495,9 +520,8 @@ class CharacterSummary extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              cell('全部约稿', '${rows.length}'),
-              cell('本年约稿', orderCounts(rows, DateTime.now())[1].toString()),
-              cell('进行中', '${rows.where((r) => kind(r) == '进行中').length}'),
+              for (final (label, count, filter) in shortcuts)
+                cell(label, count.toString(), onTap: () => onSelect(filter())),
             ],
           ),
           const SizedBox(height: 12),
@@ -505,7 +529,7 @@ class CharacterSummary extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               cell('累计实付', totals(rows)),
-              cell('本年实付', periodTotal(rows, DateTime.now(), monthly: false)),
+              cell('本年实付', periodTotal(rows, now, monthly: false)),
             ],
           ),
           if (rows.any((o) => characterIds(o).length > 1))

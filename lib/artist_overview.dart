@@ -229,7 +229,17 @@ class _ArtistOverviewState extends State<ArtistOverview>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 16),
-        OrderCounts(rows, now),
+        OrderCounts(
+          rows,
+          now,
+          includeActive: true,
+          onSelect: (filter) => _showRelatedOrders(
+            context,
+            filter,
+            'artist',
+            artist['name'] as String,
+          ),
+        ),
         Container(
           margin: const EdgeInsets.fromLTRB(16, 10, 16, 24),
           padding: const EdgeInsets.all(20),

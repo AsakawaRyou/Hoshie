@@ -218,14 +218,41 @@ List<int> orderCounts(List<RowData> rows, DateTime now) {
   return [rows.length, y, m];
 }
 
+List<(String, int, OrderFilter Function())> _orderShortcuts(
+  List<RowData> rows,
+  DateTime now, {
+  bool includeMonth = true,
+  bool includeActive = false,
+}) {
+  final counts = orderCounts(rows, now);
+  return [
+    ('全部约稿', counts[0], OrderFilter.new),
+    ('本年约稿', counts[1], () => OrderFilter.period(now, year: true)),
+    if (includeMonth) ('本月约稿', counts[2], () => OrderFilter.period(now)),
+    if (includeActive)
+      (
+        '进行中',
+        rows.where((row) => kind(row) == '进行中').length,
+        () => OrderFilter()..groups['kind'] = {'进行中'},
+      ),
+  ];
+}
+
 class OrderCounts extends StatelessWidget {
   final List<RowData> rows;
   final DateTime now;
   final ValueChanged<OrderFilter>? onSelect;
-  const OrderCounts(this.rows, this.now, {this.onSelect, super.key});
+  final bool includeActive;
+  const OrderCounts(
+    this.rows,
+    this.now, {
+    this.onSelect,
+    this.includeActive = false,
+    super.key,
+  });
   @override
   Widget build(BuildContext context) {
-    final counts = orderCounts(rows, now);
+    final shortcuts = _orderShortcuts(rows, now, includeActive: includeActive);
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
@@ -234,30 +261,24 @@ class OrderCounts extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            for (int i = 0; i < 3; i++)
+            for (final (label, count, filter) in shortcuts)
               Expanded(
                 child: InkWell(
                   borderRadius: _windows ? BorderRadius.circular(12) : null,
-                  onTap: onSelect == null
-                      ? null
-                      : () => onSelect!(
-                          i == 0
-                              ? OrderFilter()
-                              : OrderFilter.period(now, year: i == 1),
-                        ),
+                  onTap: onSelect == null ? null : () => onSelect!(filter()),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 6),
                     child: Column(
                       children: [
                         Text(
-                          counts[i].toString(),
+                          count.toString(),
                           style: theme.textTheme.titleLarge?.copyWith(
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          tr(['全部约稿', '本年约稿', '本月约稿'][i]),
+                          tr(label),
                           textAlign: TextAlign.center,
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,

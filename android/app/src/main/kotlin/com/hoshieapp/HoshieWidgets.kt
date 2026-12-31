@@ -23,6 +23,7 @@ internal const val STATS_ACTION = "com.hoshieapp.WIDGET_STATS"
 internal const val ADD_ACTION = "com.hoshieapp.WIDGET_ADD"
 internal const val ACTIVE_ACTION = "com.hoshieapp.WIDGET_ACTIVE"
 internal const val UNPAID_ACTION = "com.hoshieapp.WIDGET_UNPAID"
+internal const val ORDER_ACTION = "com.hoshieapp.WIDGET_ORDER"
 
 internal class AgendaSizing(fontScale: Float) {
     private val header = 46
@@ -163,7 +164,7 @@ internal object HoshieWidgets {
                 val orderId = item.optLong("orderId")
                 if (orderId > 0) {
                     val intent = orderTaps.getOrPut(orderId to day) {
-                        tap(context, "com.hoshieapp.WIDGET_ORDER", orderId, day)
+                        tap(context, ORDER_ACTION, orderId, day)
                     }
                     row.setOnClickPendingIntent(R.id.event_row, intent)
                 }

@@ -40,7 +40,13 @@ class MainActivity : FlutterActivity() {
         }
         val day = intent.getStringExtra("reminderDay") ?: return null
         intent.removeExtra("reminderDay")
-        return mapOf("day" to day, "orderId" to intent.getLongExtra("orderId", 0L))
+        val target = mutableMapOf<String, Any>(
+            "day" to day, "orderId" to intent.getLongExtra("orderId", 0L)
+        )
+        if (intent.action?.startsWith("$ORDER_ACTION.") == true) {
+            target["widget"] = "order"
+        }
+        return target
     }
     private var reportTables: List<*>? = null
     private var reportFormat = ""

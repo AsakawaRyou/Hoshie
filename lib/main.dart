@@ -434,7 +434,7 @@ class Hoshie extends StatefulWidget {
 }
 
 class _HoshieState extends State<Hoshie> {
-  final desktopHome = GlobalKey<_HomeState>();
+  final homeKey = GlobalKey<_HomeState>();
 
   final selected = ValueNotifier<int>(0);
   @override
@@ -469,7 +469,7 @@ class _HoshieState extends State<Hoshie> {
       child: _windows
           ? _WindowChrome(
               _DesktopShell(
-                desktopHome,
+                homeKey,
 
                 selected,
                 initialized &&
@@ -570,7 +570,7 @@ class _HoshieState extends State<Hoshie> {
             mode,
             refreshLanguage,
             (n) => setState(() => mode = n),
-            key: _windows ? desktopHome : null,
+            key: homeKey,
             desktopPage: _windows ? selected : null,
             storage: widget.storage,
           );
@@ -636,6 +636,29 @@ Widget directoryEmpty(BuildContext context, String text, IconData icon) {
 }
 
 const orderFilters = ['全部', '进行中', '待付款', '已完成', '已逾期', '已取消', '计划中'];
+
+void _showRelatedOrders(
+  BuildContext context,
+  OrderFilter filter,
+  String group,
+  Object value,
+) {
+  final home = context.findAncestorStateOfType<_HoshieState>()?.homeKey.currentState;
+  if (home == null || ModalRoute.of(context)?.isCurrent != true) return;
+  final root = ModalRoute.of(home.context);
+  if (root == null) return;
+  final nav = Navigator.of(context);
+  if (nav != root.navigator) return;
+  nav.popUntil(
+    (route) =>
+        route == root ||
+        route.isFirst ||
+        route.popDisposition == RoutePopDisposition.doNotPop,
+  );
+  if (!home.mounted || !root.isCurrent) return;
+  filter.groups[group] = {value};
+  home.showFiltered(filter);
+}
 
 class _HomeState extends State<Home>
     with WidgetsBindingObserver, CloudSyncSurface<Home> {
@@ -912,6 +935,15 @@ class _HomeState extends State<Home>
     return true;
   }
 
+  bool _blockWidgetNavigation(Map<String, dynamic> target) {
+    if (target['widget'] == null ||
+        !_EditorState.hasPendingChanges(widget.db)) {
+      return false;
+    }
+    message(context, tr('请先完成当前约稿的编辑'));
+    return true;
+  }
+
   Future<void> _openReminder([Map<String, dynamic>? desktopTarget]) async {
     if ((!_hasReminderBridge && desktopTarget == null) || !ready || !mounted) {
       return;
@@ -920,7 +952,7 @@ class _HomeState extends State<Home>
       final target =
           desktopTarget ??
           await documents.invokeMapMethod<String, dynamic>('takeReminder');
-      if (!mounted || target == null) return;
+      if (!mounted || target == null || _blockWidgetNavigation(target)) return;
       if (target['widget'] == 'add') {
         if (!_alreadyEditing()) edit();
         return;
@@ -928,7 +960,7 @@ class _HomeState extends State<Home>
       if (target['widget'] == 'stats') {
         // Details can save payments before Home gets a chance to reload.
         final latest = await readOrders(widget.db);
-        if (!mounted) return;
+        if (!mounted || _blockWidgetNavigation(target)) return;
         // Acknowledge the tap immediately, without waiting for the page to pop.
         statistics(snapshot: latest);
         return;
@@ -944,7 +976,9 @@ class _HomeState extends State<Home>
       if (id is int && id > 0) {
         if (_alreadyEditing(id)) return;
         final rows = await readOrders(widget.db);
-        if (!mounted || _alreadyEditing(id)) return;
+        if (!mounted || _blockWidgetNavigation(target) || _alreadyEditing(id)) {
+          return;
+        }
         for (final row in rows) {
           if (row['id'] == id) {
             details(row);
