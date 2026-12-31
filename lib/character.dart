@@ -235,9 +235,9 @@ class _CharacterPageState extends State<CharacterPage>
       if (mounted && f != null) {
         setState(() => picked = f);
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
-        message(context, '${tr('图片无法打开')} $e');
+        message(context, tr('图片无法打开'));
       }
     } finally {
       picking = false;
@@ -296,7 +296,11 @@ class _CharacterPageState extends State<CharacterPage>
       }
       if (mounted) {
         setState(() => busy = false);
-        message(context, '${tr('操作失败，请检查角色名是否重复。')} $e');
+        final duplicate =
+            !remove &&
+            e is DatabaseException &&
+            e.isUniqueConstraintError('characters.name');
+        message(context, tr(duplicate ? '角色名已存在' : '操作失败，请稍后重试'));
       }
     }
   }

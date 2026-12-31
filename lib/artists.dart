@@ -454,7 +454,11 @@ class _ArtistEditorState extends State<ArtistEditor> {
     } catch (e) {
       if (mounted) {
         setState(() => busy = false);
-        message(context, tr('名称重复或写入失败'));
+        final duplicate =
+            !remove &&
+            e is DatabaseException &&
+            e.isUniqueConstraintError('artists.name');
+        message(context, tr(duplicate ? '画师名已存在' : '操作失败，请稍后重试'));
       }
     }
   }

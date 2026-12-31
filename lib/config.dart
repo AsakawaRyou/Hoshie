@@ -519,10 +519,10 @@ class _StylePageState extends State<StylePage> {
       }
       widget.apply(selected);
       if (!first) Navigator.pop(context);
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         setState(() => saving = false);
-        message(context, '${tr('无法保存')} $e');
+        message(context, tr('无法保存'));
       }
     }
   }
@@ -642,10 +642,25 @@ Future<bool> _confirmOptionRemoval(BuildContext context, RowData row) => confirm
   ),
 );
 
+class _OptionRemovalBlocked implements Exception {
+  final String reason;
+  const _OptionRemovalBlocked(this.reason);
+}
+
+String _optionFailure(Object error, {required bool remove}) {
+  if (error is _OptionRemovalBlocked) return tr(error.reason);
+  if (!remove &&
+      error is DatabaseException &&
+      error.isUniqueConstraintError('options.category, options.name')) {
+    return tr('名称已存在');
+  }
+  return tr('操作失败，请稍后重试');
+}
+
 Future<void> _deleteOption(Transaction t, RowData row) async {
   final group = row['category'] as String;
   if (group == 'stage' && options(group).length == 1) {
-    throw tr('至少保留一个阶段');
+    throw const _OptionRemovalBlocked('至少保留一个阶段');
   }
   if (group != 'tag' &&
       (await t.query(
@@ -654,7 +669,7 @@ Future<void> _deleteOption(Transaction t, RowData row) async {
         whereArgs: [row['name']],
         limit: 1,
       )).isNotEmpty) {
-    throw tr('请先修改使用该选项的约稿');
+    throw const _OptionRemovalBlocked('请先修改使用该选项的约稿');
   }
   await t.delete('options', where: 'id=?', whereArgs: [row['id']]);
 }
@@ -693,7 +708,7 @@ class _CatalogState extends State<Catalog> with CloudSyncSurface<Catalog> {
       choices = choices.where((o) => o['id'] != row['id']).toList();
       cloudRunner.requestUpload();
     } catch (e) {
-      if (mounted) message(context, e is String ? e : tr('保存失败'));
+      if (mounted) message(context, _optionFailure(e, remove: true));
     } finally {
       if (mounted) setState(() => saving = false);
     }
@@ -912,7 +927,7 @@ class _OptionEditorState extends State<OptionEditor> {
     } catch (e) {
       if (mounted) {
         setState(() => busy = false);
-        message(context, e is DatabaseException ? tr('名称重复或写入失败') : '$e');
+        message(context, _optionFailure(e, remove: remove));
       }
     }
   }

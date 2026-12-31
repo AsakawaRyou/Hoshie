@@ -586,10 +586,10 @@ class _EditorState extends State<Editor> {
         }
       });
       if (mounted) Navigator.pop(context, true);
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         setState(() => busy = false);
-        message(context, '${tr('保存失败')} $e');
+        message(context, tr('保存失败'));
       }
     }
   }

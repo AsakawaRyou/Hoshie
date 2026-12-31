@@ -54,6 +54,13 @@ class DeadlineText extends StatelessWidget {
   }
 }
 
+const _orderDateRanges = {
+  'scheduled': '排单日期',
+  'paid': '付款日期',
+  'due': '交稿期限',
+  'completed': '完成日期',
+};
+
 class OrderFilter {
   final Map<String, Set<Object>> groups;
   String from, to;
@@ -105,7 +112,7 @@ class OrderFilter {
     paidCode = (paidMin == null && paidMax == null) ? unit : source.paidCode;
   }
   int get count =>
-      ['paid', 'due', 'completed'].where(hasRange).length +
+      _orderDateRanges.keys.where(hasRange).length +
       (paidMin != null || paidMax != null ? 1 : 0) +
       groups.values.where((g) => g.isNotEmpty).length +
       (from.isNotEmpty || to.isNotEmpty ? 1 : 0) +
@@ -134,7 +141,9 @@ class OrderFilter {
         to.isNotEmpty && day.compareTo(to) > 0) {
       return false;
     }
-    if (!inRange('due', o['due']) || !inRange('completed', o['completedOn'])) {
+    if (!inRange('scheduled', o['scheduled']) ||
+        !inRange('due', o['due']) ||
+        !inRange('completed', o['completedOn'])) {
       return false;
     }
     if (hasRange('paid') &&
@@ -151,6 +160,49 @@ class OrderFilter {
     }
     final price = o['price'] as int? ?? 0;
     return (low == null || price >= low!) && (high == null || price <= high!);
+  }
+}
+
+Widget _filterChoiceWrap(List<Widget> chips) => Padding(
+  padding: const EdgeInsets.only(bottom: 6),
+  child: Wrap(spacing: 6, runSpacing: 6, children: chips),
+);
+
+class _FilterChoices extends StatefulWidget {
+  final String hint;
+  final Map<Object, String> labels;
+  final Widget Function(MapEntry<Object, String>) chip;
+  const _FilterChoices(this.hint, this.labels, this.chip);
+
+  @override
+  State<_FilterChoices> createState() => _FilterChoicesState();
+}
+
+class _FilterChoicesState extends State<_FilterChoices> {
+  String query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final matches = widget.labels.entries
+        .where((e) => e.value.toLowerCase().contains(query))
+        .map(widget.chip)
+        .toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SearchBox(
+          widget.hint,
+          (v) => setState(() => query = v),
+          compact: true,
+          // Keep the text scroll offset separate from the tile's expanded flag.
+          key: const PageStorageKey('filter-search'),
+        ),
+        if (matches.isEmpty)
+          Padding(padding: const EdgeInsets.all(8), child: Text(tr('没有匹配结果')))
+        else
+          _filterChoiceWrap(matches),
+      ],
+    );
   }
 }
 
@@ -172,7 +224,7 @@ class _FilterPageState extends State<FilterPage> {
   void apply() {
     f.paidMin = pLo.isEmpty ? null : cents(pLo);
     f.paidMax = pHi.isEmpty ? null : cents(pHi);
-    for (final key in ['paid', 'due', 'completed']) {
+    for (final key in _orderDateRanges.keys) {
       final a = f.ranges[key + 'From'] ?? '', b = f.ranges[key + 'To'] ?? '';
       if (b.isNotEmpty && a.compareTo(b) > 0) {
         message(context, tr('请检查日期或金额范围'));
@@ -199,6 +251,23 @@ class _FilterPageState extends State<FilterPage> {
       return const SizedBox.shrink();
     }
     final chosen = f.groups.putIfAbsent(key, () => <Object>{});
+    final hint = switch (key) {
+      'artist' => '搜索画师',
+      'characters' => '搜索角色',
+      'tags' => '搜索标签',
+      _ => null,
+    };
+    Widget chip(MapEntry<Object, String> e) => FilterChip(
+      label: Text(e.value),
+      selected: chosen.contains(e.key),
+      onSelected: (yes) => setState(() {
+        if (yes) {
+          chosen.add(e.key);
+        } else {
+          chosen.remove(e.key);
+        }
+      }),
+    );
     return ExpansionTile(
       key: PageStorageKey(key),
       tilePadding: EdgeInsets.zero,
@@ -206,23 +275,12 @@ class _FilterPageState extends State<FilterPage> {
       trailing: chosen.isEmpty ? null : Text(chosen.length.toString()),
       expandedAlignment: Alignment.centerLeft,
       children: [
-        Wrap(
-          spacing: 6,
-          children: [
-            for (final e in labels.entries)
-              FilterChip(
-                label: Text(e.value),
-                selected: chosen.contains(e.key),
-                onSelected: (yes) => setState(() {
-                  if (yes) {
-                    chosen.add(e.key);
-                  } else {
-                    chosen.remove(e.key);
-                  }
-                }),
-              ),
-          ],
-        ),
+        if (hint != null && labels.length > 10)
+          _FilterChoices(tr(hint), labels, chip)
+        else if (hint != null)
+          _filterChoiceWrap(labels.entries.map(chip).toList())
+        else
+          Wrap(spacing: 6, children: labels.entries.map(chip).toList()),
       ],
     );
   }
@@ -345,11 +403,7 @@ class _FilterPageState extends State<FilterPage> {
           title: Text(tr('下单日期')),
           children: [day(true), day(false)],
         ),
-        for (final entry in {
-          'paid': '付款日期',
-          'due': '交稿期限',
-          'completed': '完成日期',
-        }.entries)
+        for (final entry in _orderDateRanges.entries)
           ExpansionTile(
             key: PageStorageKey('range-${entry.key}'),
             tilePadding: EdgeInsets.zero,
