@@ -320,6 +320,7 @@ void main() {
       choices = [
         {'id': 1, 'category': 'stage', 'name': '草稿', 'kind': '进行中'},
         {'id': 2, 'category': 'stage', 'name': '计划中', 'kind': '计划中'},
+        {'id': 3, 'category': 'stage', 'name': '已完成', 'kind': '已完成'},
       ];
       addTearDown(() => choices = oldChoices);
       initialized = true;
@@ -339,6 +340,7 @@ void main() {
         final sample = (await db.rawQuery('SELECT * FROM orders')).single;
         final now = DateTime.now();
         final otherMonth = DateTime(now.year, now.month == 1 ? 2 : 1);
+        final yesterday = dateKey(DateTime(now.year, now.month, now.day - 1));
         final dates = [
           '',
           dateKey(DateTime(now.year - 1)),
@@ -353,7 +355,17 @@ void main() {
               ...sample,
               'id': i + 1,
               'artist': i == 5 ? '画师乙' : '画师甲',
-              'stage': i == 1 || i == 2 ? '计划中' : '草稿',
+              'due': switch (i) {
+                0 || 1 || 2 || 5 => yesterday,
+                3 => dateKey(now),
+                _ => '',
+              },
+              'stage': i == 1 || i == 2 ? '已完成' : '草稿',
+              'completedOn': switch (i) {
+                1 => dateKey(now),
+                2 => yesterday,
+                _ => '',
+              },
               'title': '测试稿件$i',
               'orderedOn': date,
             },
@@ -361,7 +373,12 @@ void main() {
         await tester.pumpWidget(Hoshie(db, Directory('.'), 0));
         await tester.pumpAndSettle();
         for (final character in [true, false]) {
-          final labels = ['全部约稿', '本年约稿', if (!character) '本月约稿', '进行中'];
+          final labels = [
+            '全部约稿',
+            '本年约稿',
+            if (!character) ...['本月约稿', '逾期约稿'],
+            '进行中',
+          ];
           for (final (i, label) in labels.indexed) {
             await tester.tap(find.byIcon(
               character ? Icons.people_outline : Icons.brush_outlined,
@@ -369,6 +386,26 @@ void main() {
             await tester.pumpAndSettle();
             await tester.tap(find.text(character ? '角色甲' : '画师甲'));
             await tester.pumpAndSettle();
+            if (i == 0) {
+              final overdue = find.text('逾期约稿');
+              if (character) {
+                expect(overdue, findsNothing);
+              } else {
+                final cell = find.ancestor(
+                  of: overdue,
+                  matching: find.byType(InkWell),
+                ).first;
+                expect(tester.widget<InkWell>(cell).onTap, isNotNull);
+                expect(find.descendant(of: cell, matching: find.text('2')), findsOneWidget);
+                expect(
+                  tester.getCenter(overdue).dx,
+                  inExclusiveRange(
+                    tester.getCenter(find.text('全部约稿')).dx,
+                    tester.getCenter(find.text('本年约稿')).dx,
+                  ),
+                );
+              }
+            }
             final target = find.descendant(
               of: find.byType(character ? CharacterSummary : OrderCounts),
               matching: find.text(label),
@@ -377,23 +414,34 @@ void main() {
             await tester.pumpAndSettle();
             final ids = tester.widgetList<OrderListRow>(find.byType(OrderListRow))
                 .map((row) => row.order['id']);
-            expect(ids, unorderedEquals([
-              if (i == 0) ...[1, 2],
-              if (label == '进行中') 1,
-              if (i < 2) 3,
-              4,
-              character ? 6 : 5,
-            ]));
+            if (label == '逾期约稿') {
+              expect(ids, unorderedEquals([1, 2]));
+            } else {
+              expect(ids, unorderedEquals([
+                if (i == 0) ...[1, 2],
+                if (label == '进行中') 1,
+                if (i < 2) 3,
+                4,
+                character ? 6 : 5,
+              ]));
+            }
             await tester.tap(find.byTooltip('高级筛选'));
             await tester.pumpAndSettle();
             final filter = tester.widget<FilterPage>(find.byType(FilterPage)).filter;
             expect(filter.groups, {
               if (character) 'characters': {4} else 'artist': {'画师甲'},
               if (label == '进行中') 'kind': {'进行中'},
+              if (label == '逾期约稿') 'kind': {'逾期稿件'},
             });
-            final period = i == 0 || label == '进行中'
-                ? OrderFilter()
-                : OrderFilter.period(now, year: i == 1);
+            if (label == '逾期约稿') {
+              await tester.tap(find.text('阶段分类'));
+              await tester.pumpAndSettle();
+              final chip = find.widgetWithText(FilterChip, '逾期稿件');
+              expect(tester.widget<FilterChip>(chip).selected, isTrue);
+            }
+            final period = label == '本年约稿' || label == '本月约稿'
+                ? OrderFilter.period(now, year: label == '本年约稿')
+                : OrderFilter();
             expect((filter.from, filter.to), (period.from, period.to));
             await tester.binding.handlePopRoute();
             await tester.pumpAndSettle();

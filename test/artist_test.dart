@@ -13,6 +13,7 @@ import 'package:hoshie/main.dart'
         upgradeArtistDetailsBackup,
         ArtistsPage,
         artistSummaries,
+        OrderFilter,
         ArtistOverview,
         OrderCounts,
         PaymentSummary;
@@ -152,6 +153,40 @@ class _SyncDb extends Fake implements Database, Transaction {
 }
 
 void main() {
+  test('逾期稿件排除已取消稿件，已完成只看实际完成日期', () {
+    final old = choices;
+    addTearDown(() => choices = old);
+    choices = [
+      for (final stage in ['计划中', '进行中', '已取消', '已完成'])
+        {'category': 'stage', 'name': stage, 'kind': stage},
+    ];
+    final today = DateTime(2027, 1, 3);
+    final filter = OrderFilter()..groups['kind'] = {'逾期稿件'};
+    bool matches(RowData row) => filter.accepts(row, now: today);
+    for (final stage in ['进行中', '计划中']) {
+      expect(matches({'stage': stage, 'due': '2027-01-02'}), isTrue);
+      expect(matches({'stage': stage, 'due': '2027-01-03'}), isFalse);
+      expect(matches({'stage': stage, 'due': ''}), isFalse);
+    }
+    for (final stage in ['已完成', '已取消']) {
+      for (final day in ['', '2027-01-01', '2027-01-02', '2027-01-03']) {
+        final row = <String, Object?>{
+          'stage': stage,
+          'due': '2027-01-02',
+          'completedOn': day,
+          'milestones': <RowData>[
+            {'stage': stage, 'day': '2027-01-03'},
+          ],
+        };
+        expect(matches(row), stage == '已完成' && day == '2027-01-03');
+      }
+    }
+    filter.groups['kind']!.add('计划中');
+    expect(matches({'stage': '计划中', 'due': ''}), isTrue);
+    expect(matches({'stage': '进行中', 'due': '2027-01-02'}), isTrue);
+    expect(matches({'stage': '进行中', 'due': ''}), isFalse);
+  });
+
   Future<void> openWithSync(
     WidgetTester tester,
     _SyncDb db,

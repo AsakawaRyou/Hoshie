@@ -221,7 +221,7 @@ class _ArtistOverviewState extends State<ArtistOverview>
     final contact = artist['contact'] as String? ?? '';
     final note = artist['note'] as String? ?? '';
     final notes = [
-      if (rows.any((o) => o['orderedOn'] == '')) tr('未填写下单日期的稿件仅计入全部约稿。'),
+      if (rows.any((o) => o['orderedOn'] == '')) tr('未填写下单日期的稿件不计入本年和本月约稿。'),
       if (rows.any((o) => installments(o).any((p) => p['paidOn'] == '')))
         tr('未填写付款日期的金额仅计入累计实付。'),
     ];
@@ -233,6 +233,7 @@ class _ArtistOverviewState extends State<ArtistOverview>
           rows,
           now,
           includeActive: true,
+          includeOverdue: true,
           onSelect: (filter) => _showRelatedOrders(
             context,
             filter,

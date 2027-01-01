@@ -54,6 +54,21 @@ class DeadlineText extends StatelessWidget {
   }
 }
 
+// Advanced filter only. The quick filter is limited to active orders.
+const _overdueKind = '逾期稿件';
+
+bool _isOverdueOrder(RowData order, String status, DateTime now) {
+  switch (status) {
+    case '已取消':
+      return false;
+    case '已完成':
+      return completionDelay(order) > 0;
+    default:
+      final due = order['due'];
+      return due is String && validDay(due) && due.compareTo(dateKey(now)) < 0;
+  }
+}
+
 const _orderDateRanges = {
   'scheduled': '排单日期',
   'paid': '付款日期',
@@ -117,15 +132,23 @@ class OrderFilter {
       groups.values.where((g) => g.isNotEmpty).length +
       (from.isNotEmpty || to.isNotEmpty ? 1 : 0) +
       (low != null || high != null ? 1 : 0);
-  bool accepts(RowData o) {
+  bool accepts(RowData o, {DateTime? now}) {
     for (final e in groups.entries) {
       if (e.value.isEmpty) {
         continue;
       }
+      if (e.key == 'kind') {
+        final status = kind(o);
+        if (e.value.contains(status)) continue;
+        if (e.value.contains(_overdueKind) &&
+            _isOverdueOrder(o, status, now ?? DateTime.now())) {
+          continue;
+        }
+        return false;
+      }
       final Iterable<Object?> values = switch (e.key) {
         'characters' => characterIds(o),
         'tags' => orderTagIds(o),
-        'kind' => <Object?>{kind(o)},
         'payment' => <Object?>{payState(o)},
         _ => <Object?>{o[e.key]},
       };
@@ -369,7 +392,10 @@ class _FilterPageState extends State<FilterPage> {
           style: Theme.of(context).textTheme.bodySmall,
         ),
         section('付款状态', 'payment', {for (final v in payStates) v: tr(v)}),
-        section('阶段分类', 'kind', {for (final v in classes) v: tr(v)}),
+        section('阶段分类', 'kind', {
+          for (final v in classes) v: tr(v),
+          _overdueKind: tr(_overdueKind),
+        }),
         section('绘制进度', 'stage', {
           for (final r in options('stage')) r['name']!: choiceName(r),
         }),

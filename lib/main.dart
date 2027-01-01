@@ -1487,7 +1487,7 @@ class _HomeState extends State<Home>
         '已逾期' => (daysLeft(o, now) ?? 0) < 0,
         _ => kind(o) == selected,
       };
-      if (!matches || !advanced.accepts(o)) return false;
+      if (!matches || !advanced.accepts(o, now: now)) return false;
       return [
         o['title'],
         o['artist'],

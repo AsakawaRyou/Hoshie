@@ -223,10 +223,17 @@ List<(String, int, OrderFilter Function())> _orderShortcuts(
   DateTime now, {
   bool includeMonth = true,
   bool includeActive = false,
+  bool includeOverdue = false,
 }) {
   final counts = orderCounts(rows, now);
   return [
     ('全部约稿', counts[0], OrderFilter.new),
+    if (includeOverdue)
+      (
+        '逾期约稿',
+        rows.where((row) => _isOverdueOrder(row, kind(row), now)).length,
+        () => OrderFilter()..groups['kind'] = {_overdueKind},
+      ),
     ('本年约稿', counts[1], () => OrderFilter.period(now, year: true)),
     if (includeMonth) ('本月约稿', counts[2], () => OrderFilter.period(now)),
     if (includeActive)
@@ -243,16 +250,23 @@ class OrderCounts extends StatelessWidget {
   final DateTime now;
   final ValueChanged<OrderFilter>? onSelect;
   final bool includeActive;
+  final bool includeOverdue;
   const OrderCounts(
     this.rows,
     this.now, {
     this.onSelect,
     this.includeActive = false,
+    this.includeOverdue = false,
     super.key,
   });
   @override
   Widget build(BuildContext context) {
-    final shortcuts = _orderShortcuts(rows, now, includeActive: includeActive);
+    final shortcuts = _orderShortcuts(
+      rows,
+      now,
+      includeActive: includeActive,
+      includeOverdue: includeOverdue,
+    );
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),

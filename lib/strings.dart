@@ -431,11 +431,11 @@ const translations = <String, List<String>>{
   "画师别名（选填）": ["画师别名（选填）", "繪師別名（選填）", "Artist alias (optional)", "絵師の別名（任意）"],
   "联系方式": ["联系方式", "聯絡方式", "Contact details", "連絡先"],
   "联系方式（选填）": ["联系方式（选填）", "聯絡方式（選填）", "Contact details (optional)", "連絡先（任意）"],
-  "未填写下单日期的稿件仅计入全部约稿。": [
-    "未填写下单日期的稿件仅计入全部约稿。",
-    "未填寫下單日期的稿件僅計入全部委託。",
-    "Orders without an order date only count toward the overall total.",
-    "依頼日が未設定の依頼は総件数にのみ含まれます。",
+  "未填写下单日期的稿件不计入本年和本月约稿。": [
+    "未填写下单日期的稿件不计入本年和本月约稿。",
+    "未填寫下單日期的稿件不計入本年和本月委託。",
+    "Orders without an order date are excluded from this year's and this month's counts.",
+    "依頼日が未設定の依頼は、今年・今月の件数に含まれません。",
   ],
   "暂无关联稿件": ["暂无关联稿件", "暫無關聯稿件", "No linked commissions yet", "関連する依頼はありません"],
   "关联稿件": ["关联稿件", "關聯稿件", "Linked commissions", "関連する依頼"],
@@ -444,6 +444,8 @@ const translations = <String, List<String>>{
   "本月约稿": ["本月约稿", "本月委託", "This month", "今月の依頼"],
   "本年约稿": ["本年约稿", "本年委託", "This year", "今年の依頼"],
   "全部约稿": ["全部约稿", "全部委託", "All orders", "すべての依頼"],
+  "逾期约稿": ["逾期约稿", "逾期委託", "Overdue", "期限超過"],
+  "逾期稿件": ["逾期稿件", "逾期稿件", "Overdue orders", "期限超過の依頼"],
   "请填写总金额": ["请填写总金额", "請填寫總金額", "Enter a positive total", "合計金額を入力してください"],
   "保留已有付款记录": [
     "保留已有付款记录",
