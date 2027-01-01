@@ -78,6 +78,9 @@ const _localizations = GlobalMaterialLocalizations.delegates;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  PaintingBinding.instance.imageCache
+    ..maximumSize = 500
+    ..maximumSizeBytes = 32 * imageMB;
   try {
     final storage = Platform.isWindows
         ? WindowsStorageChoice(
