@@ -1408,94 +1408,70 @@ class _HomeState extends State<Home>
       ],
     ),
   );
-  Iterable<Widget> groupedRows(List<RowData> sorted) sync* {
-    if (grouping == GroupMode.none) {
-      yield* sorted.map(tile);
-      return;
-    }
-    for (final group in orderGroups(
-      sorted,
-      grouping,
-      characters,
-      artists: artistNames,
-    )) {
-      final closed = folded.contains(group.key);
-      final tint = group.tint == null ? null : Color(group.tint!);
-      final surface = tint == null
-          ? colors.surfaceContainerLow
-          : Color.alphaBlend(
-              tint.withAlpha(
-                Theme.of(context).brightness == Brightness.dark ? 44 : 27,
-              ),
-              colors.surface,
-            );
-      yield Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
-        child: Material(
-          color: surface,
-          borderRadius: appCorners(14),
-          clipBehavior: Clip.antiAlias,
-          child: ListTile(
-            dense: true,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-            title: Text(
-              group.title,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                color: tint == null ? colors.primary : colors.onSurface,
-              ),
+  Widget groupHeader(OrderGroup group) {
+    final closed = folded.contains(group.key);
+    final tint = group.tint == null ? null : Color(group.tint!);
+    final surface = tint == null
+        ? colors.surfaceContainerLow
+        : Color.alphaBlend(
+            tint.withAlpha(
+              Theme.of(context).brightness == Brightness.dark ? 44 : 27,
             ),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: colors.surface.withAlpha(210),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 3,
-                    ),
-                    child: Text(
-                      group.rows.length.toString(),
-                      style: Theme.of(context).textTheme.labelMedium
-                          ?.copyWith(fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                AnimatedRotation(
-                  turns: closed ? 0 : -.5,
-                  duration: const Duration(milliseconds: 180),
-                  child: const Icon(Icons.expand_more_rounded, size: 20),
-                ),
-              ],
+            colors.surface,
+          );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
+      child: Material(
+        color: surface,
+        borderRadius: appCorners(14),
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          dense: true,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+          title: Text(
+            group.title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+              color: tint == null ? colors.primary : colors.onSurface,
             ),
-            onTap: () => setState(() {
-              if (!folded.add(group.key)) {
-                folded.remove(group.key);
-              }
-            }),
           ),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colors.surface.withAlpha(210),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 3,
+                  ),
+                  child: Text(
+                    group.rows.length.toString(),
+                    style: Theme.of(context).textTheme.labelMedium
+                        ?.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              AnimatedRotation(
+                turns: closed ? 0 : -.5,
+                duration: const Duration(milliseconds: 180),
+                child: const Icon(Icons.expand_more_rounded, size: 20),
+              ),
+            ],
+          ),
+          onTap: () => setState(() {
+            if (!folded.add(group.key)) {
+              folded.remove(group.key);
+            }
+          }),
         ),
-      );
-      if (!closed) {
-        for (final (index, row) in group.rows.indexed) {
-          if (index != 0) {
-            yield Divider(
-              indent: 20,
-              endIndent: 20,
-              height: 1,
-              color: colors.outlineVariant.withAlpha(100),
-            );
-          }
-          yield tile(row);
-        }
-      }
-    }
+      ),
+    );
   }
 
   List<RowData> visibleOrders() {
@@ -1518,101 +1494,138 @@ class _HomeState extends State<Home>
       ].join(' ').toLowerCase().contains(query);
     }).toList();
   }
+
+  List<Object?> listItems(List<RowData> sorted) {
+    if (grouping == GroupMode.none) return sorted;
+    // Keep references only. A null entry separates adjacent rows in one group.
+    final items = <Object?>[];
+    for (final group in orderGroups(
+      sorted,
+      grouping,
+      characters,
+      artists: artistNames,
+    )) {
+      items.add(group);
+      if (folded.contains(group.key)) continue;
+      for (final (index, row) in group.rows.indexed) {
+        if (index != 0) items.add(null);
+        items.add(row);
+      }
+    }
+    return items;
+  }
+
   Widget list(List<RowData> shown) {
-    return ListView(
-      key: ValueKey(listRevision),
-      padding: const EdgeInsets.only(bottom: 100),
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: SearchBox(
-                tr('搜索稿件、画师、角色或标签'),
-                (s) => setState(() {
-                  query = s;
-                  folded.clear();
-                }),
-              ),
+    final items = listItems(byDate(shown, ordersNewest, ordered: sortOrdered));
+    final controls = <Widget>[
+      Row(
+        children: [
+          Expanded(
+            child: SearchBox(
+              tr('搜索稿件、画师、角色或标签'),
+              (s) => setState(() {
+                query = s;
+                folded.clear();
+              }),
             ),
-            Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: IconButton(
-                tooltip: tr('高级筛选'),
-                onPressed: () => filterPage(),
-                icon: Badge(
-                  isLabelVisible: advanced.count > 0,
-                  label: Text('${advanced.count}'),
-                  child: const Icon(Icons.tune),
-                ),
-              ),
-            ),
-          ],
-        ),
-        if (advanced.count > 0)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Padding(
-              padding: const EdgeInsets.only(left: 16),
-              child: InputChip(
-                label: Text(tr('已应用 {} 项筛选', advanced.count)),
-                onPressed: () => filterPage(),
-                onDeleted: () => setState(() {
-                  advanced = OrderFilter();
-                  folded.clear();
-                }),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: IconButton(
+              tooltip: tr('高级筛选'),
+              onPressed: () => filterPage(),
+              icon: Badge(
+                isLabelVisible: advanced.count > 0,
+                label: Text('${advanced.count}'),
+                child: const Icon(Icons.tune),
               ),
             ),
           ),
-        Row(
-          children: [
-            Expanded(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.only(left: 16),
-                child: Row(
-                  children: [
-                    for (int i = 0; i < orderFilters.length; i++)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(
-                          key: filter == i ? _selectedFilter : null,
-                          showCheckmark: false,
-                          shape: monochrome
-                              ? RoundedRectangleBorder(
-                                  borderRadius: appCorners(12),
-                                )
-                              : const StadiumBorder(),
-                          side: BorderSide.none,
-                          backgroundColor: colors.surfaceContainerLow,
-                          selectedColor: colors.secondaryContainer,
-                          labelStyle: TextStyle(
-                            color: filter == i
-                                ? colors.onSecondaryContainer
-                                : colors.onSurfaceVariant,
-                          ),
-                          label: Text(tr(orderFilters[i])),
-                          selected: filter == i,
-                          onSelected: (_) => _selectFilter(i),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
+        ],
+      ),
+      if (advanced.count > 0)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Padding(
+            padding: const EdgeInsets.only(left: 16),
+            child: InputChip(
+              label: Text(tr('已应用 {} 项筛选', advanced.count)),
+              onPressed: () => filterPage(),
+              onDeleted: () => setState(() {
+                advanced = OrderFilter();
+                folded.clear();
+              }),
             ),
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: OrderSortMenu(
-                current: (sortOrdered ? 2 : 0) + (ordersNewest ? 1 : 0),
-                onSelected: changeSort,
-              ),
-            ),
-          ],
+          ),
         ),
-        groupBar(),
-        const SizedBox(height: 6),
-        if (shown.isEmpty) empty(tr('没有符合条件的约稿'), Icons.search_off),
-        ...groupedRows(byDate(shown, ordersNewest, ordered: sortOrdered)),
-      ],
+      Row(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.only(left: 16),
+              child: Row(
+                children: [
+                  for (int i = 0; i < orderFilters.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        key: filter == i ? _selectedFilter : null,
+                        showCheckmark: false,
+                        shape: monochrome
+                            ? RoundedRectangleBorder(
+                                borderRadius: appCorners(12),
+                              )
+                            : const StadiumBorder(),
+                        side: BorderSide.none,
+                        backgroundColor: colors.surfaceContainerLow,
+                        selectedColor: colors.secondaryContainer,
+                        labelStyle: TextStyle(
+                          color: filter == i
+                              ? colors.onSecondaryContainer
+                              : colors.onSurfaceVariant,
+                        ),
+                        label: Text(tr(orderFilters[i])),
+                        selected: filter == i,
+                        onSelected: (_) => _selectFilter(i),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: OrderSortMenu(
+              current: (sortOrdered ? 2 : 0) + (ordersNewest ? 1 : 0),
+              onSelected: changeSort,
+            ),
+          ),
+        ],
+      ),
+      groupBar(),
+      const SizedBox(height: 6),
+      if (shown.isEmpty) empty(tr('没有符合条件的约稿'), Icons.search_off),
+    ];
+    return ListView.builder(
+      key: ValueKey(listRevision),
+      scrollCacheExtent: const ScrollCacheExtent.pixels(550),
+      padding: const EdgeInsets.only(bottom: 100),
+      itemCount: controls.length + items.length,
+      itemBuilder: (context, index) {
+        if (index < controls.length) return controls[index];
+        final item = items[index - controls.length];
+        if (item is OrderGroup) return groupHeader(item);
+        if (item == null) {
+          return Divider(
+            indent: 20,
+            endIndent: 20,
+            height: 1,
+            color: colors.outlineVariant.withAlpha(100),
+          );
+        }
+        return tile(item as RowData);
+      },
     );
   }
 

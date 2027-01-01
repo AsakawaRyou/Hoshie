@@ -1100,6 +1100,53 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<Editor>(find.byType(Editor)).item, isNull);
   });
+  testWidgets('稿件按需构建，搜索覆盖屏外稿件，折叠不改变总数', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({
+      'hoshie.autoCheckUpdates': '0',
+      'hoshie.orders.filter': '全部',
+    });
+    final db = _Db();
+    final sample = (await db.rawQuery('SELECT * FROM orders')).single;
+    db.extraOrders = [
+      for (var i = 100; i < 200; i++)
+        {...sample, 'id': i, 'title': '稿件$i'},
+    ];
+    await tester.pumpWidget(
+      MaterialApp(home: Home(db, Directory('.'), 0, () {}, (_) {})),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.assignment_outlined));
+    await tester.pumpAndSettle();
+    Finder count(int n) => find.widgetWithText(AppBar, '$n');
+    expect(count(101), findsOneWidget);
+    final search = find.byType(TextField).first;
+    final list = find.ancestor(of: search, matching: find.byType(ListView));
+    expect(
+      tester.widget<ListView>(list).childrenDelegate,
+      isA<SliverChildBuilderDelegate>(),
+    );
+    expect(find.text('稿件150'), findsNothing);
+    await tester.enterText(search, '稿件150');
+    await tester.pumpAndSettle();
+    expect(find.byType(OrderListRow), findsOneWidget);
+    expect(find.widgetWithText(OrderListRow, '稿件150'), findsOneWidget);
+    expect(count(1), findsOneWidget);
+    await tester.enterText(search, '');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('不分组'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('按画师'));
+    await tester.pumpAndSettle();
+    final header = find.widgetWithText(ListTile, '小明').first;
+    await tester.tap(header);
+    await tester.pumpAndSettle();
+    expect(find.byType(OrderListRow), findsNothing);
+    expect(count(101), findsOneWidget);
+    await tester.tap(header);
+    await tester.pumpAndSettle();
+    expect(find.byType(OrderListRow), findsWidgets);
+  });
+
   testWidgets('已逾期仅显示交稿日早于今天的进行中稿件，已取消筛选仍可恢复', (tester) async {
     final old = choices;
     addTearDown(() => choices = old);
