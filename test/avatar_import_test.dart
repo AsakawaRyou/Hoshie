@@ -3,9 +3,57 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hoshie/main.dart' show AvatarDraft, imageMB, selectAvatar;
+import 'package:hoshie/main.dart'
+    show
+        AvatarDraft,
+        LinkedCharacter,
+        avatar,
+        imageMB,
+        profileAvatar,
+        selectAvatar;
 
 void main() {
+  testWidgets('头像根据实际宽度和设备像素比解码，切换缩放后更新', (tester) async {
+    final folder = Directory('assets/images');
+    final row = {'name': '星', 'avatar': 'app_icon.png', 'tint': 0xff45668b};
+    final draft = AvatarDraft(
+      File('assets/images/app_icon.png').readAsBytesSync(),
+    );
+    final content = Scaffold(
+      body: Column(
+        children: [
+          avatar(folder, row),
+          avatar(folder, row, radius: 35),
+          profileAvatar(folder, '星', '', picked: draft, radius: 48),
+          LinkedCharacter(folder, row, () {}),
+        ],
+      ),
+    );
+    for (final ratio in [1.0, 1.25, 3.0]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(devicePixelRatio: ratio),
+            child: content,
+          ),
+        ),
+      );
+      final images = find.byType(Image);
+      expect(images, findsNWidgets(4));
+      for (var i = 0; i < 4; i++) {
+        final target = images.at(i);
+        final width = tester.getSize(target).width;
+        if (i < 3) expect(width, [41, 65, 91][i]);
+        final provider = tester.widget<Image>(target).image as ResizeImage;
+        expect(provider.width, (width * ratio).ceil());
+        expect(
+          provider.imageProvider,
+          i == 2 ? isA<MemoryImage>() : isA<FileImage>(),
+        );
+      }
+    }
+  });
+
   testWidgets('原图超过 10 MB 仍可裁剪，按实际输出的 PNG 判断大小', (tester) async {
     final dir = Directory.systemTemp.createTempSync('hoshie-avatar-');
     addTearDown(() => dir.deleteSync(recursive: true));

@@ -18,36 +18,16 @@ Widget avatar(
     textScaler: TextScaler.noScaling,
   );
   final surface = Color.lerp(tint, Colors.white, .74)!;
-  if (picked != null) {
-    return CircleAvatar(
-      radius: radius,
-      backgroundColor: surface,
-      child: ClipOval(
-        child: Image.memory(
-          picked.bytes,
-          width: radius * 2 - 5,
-          height: radius * 2 - 5,
-          fit: BoxFit.cover,
-        ),
-      ),
-    );
-  }
-  final file = (row['avatar'] == '' ? null : '${folder.path}/${row['avatar']}');
+  final path = row['avatar'] as String? ?? '';
+  final ImageProvider? image = picked != null
+      ? MemoryImage(picked.bytes)
+      : path.isEmpty
+      ? null
+      : FileImage(File('${folder.path}/$path'));
   return CircleAvatar(
     radius: radius,
     backgroundColor: surface,
-    child: file == null
-        ? icon
-        : ClipOval(
-            child: Image.file(
-              File(file),
-              cacheWidth: 320,
-              width: radius * 2 - 5,
-              height: radius * 2 - 5,
-              fit: BoxFit.cover,
-              errorBuilder: (_, e, st) => icon,
-            ),
-          ),
+    child: image == null ? icon : _avatarImage(image, radius * 2 - 5, icon),
   );
 }
 

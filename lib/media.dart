@@ -61,6 +61,27 @@ Future<AvatarDraft?> selectAvatar(
   );
 }
 
+Widget _avatarImage(ImageProvider image, double size, Widget fallback) {
+  return SizedBox.square(
+    dimension: size,
+    child: LayoutBuilder(
+      builder: (context, constraints) {
+        // Chips can constrain the avatar to less than its requested size.
+        final dpr = MediaQuery.devicePixelRatioOf(context);
+        final pixels = (constraints.maxWidth * dpr).ceil();
+        if (pixels <= 0) return const SizedBox.shrink();
+        return ClipOval(
+          child: Image(
+            image: ResizeImage(image, width: pixels),
+            fit: BoxFit.cover,
+            errorBuilder: (_, e, st) => fallback,
+          ),
+        );
+      },
+    ),
+  );
+}
+
 class LinkedCharacter extends StatelessWidget {
   final Directory folder;
   final RowData person;
@@ -80,15 +101,10 @@ class LinkedCharacter extends StatelessWidget {
       shape: const StadiumBorder(),
       avatar: image.isEmpty
           ? null
-          : ClipOval(
-              child: Image.file(
-                File('${folder.path}/$image'),
-                width: 26,
-                height: 26,
-                cacheWidth: 104,
-                fit: BoxFit.cover,
-                errorBuilder: (_, e, s) => const SizedBox.shrink(),
-              ),
+          : _avatarImage(
+              FileImage(File('${folder.path}/$image')),
+              26,
+              const SizedBox.shrink(),
             ),
       label: Text(
         person['name'] as String,
