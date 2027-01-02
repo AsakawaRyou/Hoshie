@@ -624,6 +624,56 @@ void main() {
       });
     }
   }
+  for (final (platform, manual) in [
+    (TargetPlatform.android, false),
+    (TargetPlatform.android, true),
+    (TargetPlatform.windows, false),
+    (TargetPlatform.windows, true),
+  ]) {
+    testWidgets('$platform 启动同步等待 400 毫秒，手动刷新不重复请求 manual=$manual', (tester) async {
+      final previous = initialized;
+      final previousNext = cloudRunner.next;
+      initialized = true;
+      debugDefaultTargetPlatformOverride = platform;
+      try {
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        FlutterSecureStorage.setMockInitialValues({'hoshie.autoCheckUpdates': '0'});
+        await tester.pumpWidget(Hoshie(_RefreshDb(), Directory('.'), 0));
+        await tester.pumpAndSettle();
+        cloudRunner.config = _refreshConfig;
+        cloudRunner.paused = false;
+        final client = _OfflineClient();
+        await HttpOverrides.runZoned(() async {
+          cloudRunner.startSyncTimer();
+          await tester.pump(const Duration(milliseconds: 399));
+          expect(await cloudRunner.tick(
+            tester.state(find.byType(Home)), force: true,
+          ), 'notStarted');
+          expect(client.requests, isEmpty);
+          if (manual) {
+            expect(await cloudRunner.tick(
+              tester.state(find.byType(Home)), force: true, manual: true,
+            ), 'failed');
+            expect(client.requests, ['GET head.json']);
+          }
+          await tester.pump(const Duration(milliseconds: 1));
+          await tester.pump();
+          expect(client.requests, ['GET head.json']);
+        }, createHttpClient: (_) => client);
+      } finally {
+        await tester.pumpWidget(const SizedBox());
+        cloudRunner.timer?.cancel();
+        cloudRunner.config = null;
+        cloudRunner.last = null;
+        cloudRunner.next = previousNext;
+        cloudRunner.status = '';
+        cloudRunner.clearNotices();
+        initialized = previous;
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+  }
+
   testWidgets('401 暂停自动同步，重启后仍生效，允许手动重试且不影响新凭据', (tester) async {
     final previous = initialized;
     initialized = true;

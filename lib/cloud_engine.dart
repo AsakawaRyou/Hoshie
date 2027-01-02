@@ -952,6 +952,7 @@ class CloudRunner extends ChangeNotifier {
 
   void _detach(_HomeState home) {
     if (_owner == home) {
+      _startupSync?.cancel();
       timer?.cancel();
       _owner = null;
       _queued = false;
@@ -1108,6 +1109,7 @@ class CloudRunner extends ChangeNotifier {
   int pending = 0;
   DateTime? last;
   Timer? timer;
+  Timer? _startupSync;
   DateTime next = DateTime.now();
   bool checking = false;
   Future<void> statusFrom(Database db) async {
@@ -1144,14 +1146,24 @@ class CloudRunner extends ChangeNotifier {
       if (!home.mounted) {
         return;
       }
-      timer?.cancel();
-      timer = Timer.periodic(const Duration(seconds: 5), (_) => tick(home));
-      await tick(home, force: true);
+      startSyncTimer();
     } catch (e) {
       status = _errorCode(e);
       if (home.mounted) showAutoIssue(status);
       notifyListeners();
     }
+  }
+
+  void startSyncTimer() {
+    final home = _owner;
+    if (home == null || !home.mounted) return;
+    timer?.cancel();
+    _startupSync?.cancel();
+    timer = Timer.periodic(const Duration(seconds: 5), (_) => tick(home));
+    if (config == null) return;
+    _startupSync = Timer(const Duration(milliseconds: 400), () {
+      if (home.mounted && _owner == home) tick(home, force: true);
+    });
   }
 
   bool get _canSync {
@@ -1169,6 +1181,8 @@ class CloudRunner extends ChangeNotifier {
     bool manual = false,
   }) async {
     if (_editingConnection) return 'cancelled';
+    // A resume event can also request a sync during startup.
+    if (!manual && (_startupSync?.isActive ?? false)) return 'notStarted';
     // A manual refresh can arrive before the desktop lifecycle or the
     // surface registry is ready. Recheck the route after every async gap.
     bool manualHome() {
@@ -1194,6 +1208,7 @@ class CloudRunner extends ChangeNotifier {
       _queued = _queued || force;
       return 'busy';
     }
+    if (manual) _startupSync?.cancel();
     final requested =
         force || _queued || (_waitingForPull && activeSurface != null);
     if (_waitingForPull && !requested) return 'deferredPull';
@@ -1344,6 +1359,7 @@ class CloudRunner extends ChangeNotifier {
     if (busy) {
       throw const CloudIssue('busy');
     }
+    _startupSync?.cancel();
     busy = true;
     notifyListeners();
     final remote = RemoteFiles(c);
